@@ -1,0 +1,34 @@
+# Local photo prototype
+Test whether browser-only masking supports a staff review of one photo. Use static HTML, local detector weights and canvas. Separate detection, mask rendering and interaction. A remote service would simplify device requirements but violate local processing. No identity matching, persistence or video.
+1. Bundle detector and restrict network access to local assets.
+2. Decode in memory, detect before displaying, pad masks and render flattened pixels.
+3. Add hit testing, manual rectangles, undo and download.
+4. Check in Chrome with synthetic input. Discard the test image after testing. Close the tab to stop. No school distribution before human review.
+
+## Acceptance tests
+- Given two simulated detections, when loading a pattern, then both areas are obscured before display.
+- Given two masks, when clicking one, then only that region is revealed and another click restores it.
+- Given a missed area, when dragging across it, then exported pixels are obscured.
+- Given a failed detector, when opening a photo, then show a warning and support manual editing.
+- Given an edited photo, when downloading, then preserve dimensions and exclude controls and original metadata.
+
+## False-positive regression
+Given the generated classroom scene, when detecting, then cover each of 19 faces once, including the partially hidden face, and leave raised hands clear. Compare the original 22 boxes to local crop verification and deduplicate before padding. Keep manual edits outside detection. Retest export and failure handling.
+
+## Video MVP
+Extend the static editor with a browser-only video controller and a pure geometry tracker. Reuse photo detection and pixel rendering. Sample at 6 Hz, match nearby boxes one-to-one and interpolate short gaps. Avoid biometric identity matching. Use a local WebCodecs conversion to process every exported frame independently of preview speed. Discard audio by default and omit source tags.
+- Given a moving face, when reviewing, then the mask follows movement and starts hidden.
+- Given a missed face, when drawing and updating a mask, then it moves between corrections and stops at the chosen end.
+- Given a tracked face, when toggling it, then the change applies to its track and can be undone.
+- Given a reviewed clip, when exporting, then decoded WebM frames include the masks without UI, with audio only by choice.
+- Given a photo, when editing, then existing photo tests still pass.
+Verify with local synthetic media. Check crossings and cuts manually before sharing. No deployment.
+
+## Video detection regression
+Given a moving classroom, when reviewing at 0, 2, 4, 6, 8 and 9.8 seconds, then compare face coverage, duplicate boxes and background masks against the previous detector. Check the walking student, profiles, small rear faces and raised hands. Evaluate a higher-resolution local YuNet pass and temporal filtering, preserve photo detection, and rerun export checks. No media in the repository.
+
+## Preview synchronization
+Given a completed scan, when opening or returning to zero, then show the first decoded frame with its own masks even if the native video cannot draw. Given playback or rapid seeks, when a frame changes, then use its presentation timestamp for both masking and edits. Check against the source decoder and verify export separately.
+
+## GitHub Pages deployment
+Given a public repository, when deploying the public directory to the root of gh-pages, then the project URL serves the local editor and bundled models. Disable Jekyll and verify both workflows under the project URL. Keep media fixtures outside Git.

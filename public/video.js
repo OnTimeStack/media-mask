@@ -1,0 +1,312 @@
+'use strict';
+let clip;
+function closeVideo() {
+  if (clip) {
+    clip.video.pause();
+    URL.revokeObjectURL(clip.url);
+    clip.input?.dispose();
+    clip=null;
+  }
+  get('frame').inert=false;
+  get('timeline').hidden=true;
+  get('photoHelp').hidden=false;
+  get('save').textContent='Download PNG';
+  get('cancel').hidden=true;
+  get('editor').inert=false;
+  start=null;
+  get('outline').hidden=true;
+}
+
+function busy(active) {
+  get('choose').disabled=active;
+  get('editor').inert=active;
+  get('cancel').hidden=!active;
+}
+
+async function openVideo(file) {
+  const video=document.createElement('video');
+  video.playsInline=true;
+  video.muted=true;
+  const state=clip={video,tracks:[],undo:[],moving:false};
+  historyStack=[];
+  masks=[];
+  photo=null;
+  get('editor').hidden=get('welcome').hidden=true;
+  busy(true);
+  message('Opening video…');
+  get('cancel').onclick=()=>{
+    state.cancelled=true;
+    video.removeAttribute('src');
+    video.load();
+    state.stop?.();
+  };
+  try {
+    const mb=await import('./vendor/mediabunny.min.mjs');
+    if (state.cancelled) throw Error();
+    await new Promise((resolve,reject)=>{
+      state.stop=reject;
+      video.onloadeddata=resolve;
+      video.onerror=reject;
+      state.url=URL.createObjectURL(file);
+      video.src=state.url;
+    });
+    state.stop=null;
+    const duration=video.duration;
+    if (!Number.isFinite(duration) || duration<=0) throw Error();
+    canvas.width=video.videoWidth;
+    canvas.height=video.videoHeight;
+    photo=document.createElement('canvas');
+    photo.width=canvas.width;
+    photo.height=canvas.height;
+    state.input=new mb.Input({source:new mb.BlobSource(file),formats:mb.ALL_FORMATS});
+    const source=await state.input.getPrimaryVideoTrack();
+    if (!source || !await source.canDecode()) throw Error();
+    const audio=await state.input.getPrimaryAudioTrack();
+    get('audio').checked=false;
+    get('audio').disabled=!audio;
+    const {detectVideo}=await import('./video-detector.js');
+    const sink=state.sink=new mb.CanvasSink(source,{poolSize:2,width:canvas.width,height:canvas.height,fit:'fill'});
+    const times=Array.from({length:Math.ceil(duration/interval)},(_,i)=>i*interval);
+    let index=0;
+    for await (const sample of sink.canvasesAtTimestamps(times)) {
+      if (state.cancelled) throw Error();
+      message('Scanning video · '+Math.floor(index/times.length*100)+'%');
+      const t=times[index++];
+      if (!sample) continue;
+      trackFrame(state.tracks,await detectVideo(sample.canvas),t);
+    }
+    if (state.cancelled) throw Error();
+    state.tracks=state.tracks.filter(confirmedTrack);
+    get('time').max=duration;
+    state.frames=[];
+    const packets=new mb.EncodedPacketSink(source);
+    for await (const packet of packets.packets(undefined,undefined,{metadataOnly:true})) {
+      if (state.cancelled) throw Error();
+      state.frames.push(packet.timestamp);
+    }
+    state.frames.sort((a,b)=>a-b);
+    if (!state.frames.length) throw Error('No video frames');
+    get('timeline').hidden=false;
+    get('photoHelp').hidden=true;
+    get('save').textContent='Export WebM';
+    state.revision=0;
+    await decodePosition(state);
+    if (state.cancelled) throw Error();
+    get('editor').hidden=false;
+    video.onseeked=()=>syncPosition(state);
+    video.onplay=()=>{
+      state.revision++;
+      get('play').textContent='Pause';
+      const tick=()=>{
+        if (clip!==state || video.paused) return;
+        if (!video.seeking && video.readyState>=2) {
+          // Snapshot pixels and presentation time together, even on dropped frames.
+          const frame=new VideoFrame(video);
+          try {
+            displayFrame(state,frame,frame.timestamp/1e6);
+          } finally {
+            frame.close();
+          }
+        }
+        state.animation=video.requestVideoFrameCallback(tick);
+      };
+      state.animation=video.requestVideoFrameCallback(tick);
+    };
+    video.onpause=()=>{
+      video.cancelVideoFrameCallback(state.animation);
+      if (state===clip) get('play').textContent='Play';
+    };
+    get('play').textContent='Play';
+    refreshTracks();
+    preview(state);
+    message(state.tracks.length ? 'Review the entire clip. Masks can drift or switch people.' :
+      'No faces detected. Drag to add manual masks.');
+  } catch (error) {
+    if (!state.cancelled) console.error(error);
+    closeVideo();
+    get('welcome').hidden=false;
+    message(state.cancelled?'':'Video analysis failed. Try an H.264 MP4 or WebM in Chrome.');
+  } finally {
+    busy(false);
+  }
+}
+
+// Use the timestamp of the displayed frame for edits between frame boundaries.
+function frameIndex(state) {
+  const t=state.displayTime ?? state.video.currentTime;
+  const frames=state.frames;
+  let lo=0, hi=frames.length;
+  while (lo<hi) {
+    const mid=(lo+hi)>>1;
+    if (frames[mid]<=t+.000001) lo=mid+1;
+    else hi=mid;
+  }
+  return Math.max(0,lo-1);
+}
+
+function frameTime(state) {
+  return state.frames[frameIndex(state)] ?? state.video.currentTime;
+}
+
+function stepFrame(direction) {
+  const index=Math.max(0,Math.min(clip.frames.length-1,frameIndex(clip)+direction));
+  seek(clip.frames[index]+.00001);
+}
+
+function displayFrame(state,frame,t) {
+  const context=photo.getContext('2d');
+  context.clearRect(0,0,photo.width,photo.height);
+  context.drawImage(frame,0,0,photo.width,photo.height);
+  state.displayTime=t;
+  get('frame').inert=false;
+  preview(state);
+}
+
+async function decodePosition(state) {
+  const revision=++state.revision;
+  const time=Math.max(state.frames[0],Math.min(state.video.currentTime,state.frames.at(-1)));
+  const sample=await state.sink.getCanvas(time+.000001);
+  if (state!==clip || revision!==state.revision || state.video.seeking) return;
+  if (!sample) throw Error('Missing preview frame');
+  displayFrame(state,sample.canvas,sample.timestamp);
+}
+
+function syncPosition(state) {
+  if (state!==clip || !state.video.paused) return;
+  decodePosition(state).catch(()=>{
+    if (state===clip) message('Frame unavailable. Seek again before editing.');
+  });
+}
+
+function preview(state) {
+  if (clip!==state || state.video.seeking) return;
+  const t=state.displayTime;
+  masks=boxesAt(state.tracks,t);
+  get('time').value=t;
+  get('clock').textContent=t.toFixed(2)+' / '+state.video.duration.toFixed(2)+' s';
+  render();
+}
+function seek(t) {
+  clip.video.pause();
+  clip.revision++;
+  get('frame').inert=true;
+  clip.video.currentTime=Math.max(0,Math.min(t,clip.video.duration));
+}
+get('audio').onchange=()=>{clip.video.muted=!get('audio').checked};
+get('play').onclick=()=>clip.video.paused ? clip.video.play() : clip.video.pause();
+get('time').oninput=e=>seek(Number(e.target.value));
+get('back').onclick=()=>stepFrame(-1);
+get('next').onclick=()=>stepFrame(1);
+
+function selected() { return clip.tracks.find(track=>track.name===get('track').value); }
+function updateControls() {
+  get('undo').disabled=!clip.undo.length;
+  get('reset').disabled=!clip.tracks.some(track=>track.visible);
+  const track=selected(), t=frameTime(clip);
+  get('move').disabled=!track || t<track.begin || t>=track.end;
+  get('end').disabled=get('move').disabled || t===track?.begin;
+  get('move').setAttribute('aria-pressed',String(clip.moving));
+  get('move').textContent=clip.moving?'Cancel position':'Set position';
+}
+function refreshTracks(name=get('track').value) {
+  const options=clip.tracks.filter(track=>track.name).map(track=>new Option(track.name,track.name));
+  get('track').replaceChildren(...options);
+  if (options.some(o=>o.value===name)) get('track').value=name;
+  get('track').disabled=!options.length;
+  clip.moving=false;
+}
+get('track').onchange=()=>{clip.moving=false;updateControls()};
+get('move').onclick=()=>{
+  clip.video.pause();
+  clip.moving=!clip.moving;
+  message(clip.moving?'Drag a new rectangle for the selected mask.':'');
+  updateControls();
+};
+
+function editTracks(change) {
+  clip.video.pause();
+  clip.undo.push(structuredClone(clip.tracks));
+  if (clip.undo.length>25) clip.undo.shift();
+  const name=change();
+  refreshTracks(name);
+  preview(clip);
+  message('');
+}
+function undoVideo() {
+  clip.video.pause();
+  clip.tracks=clip.undo.pop();
+  refreshTracks();
+  preview(clip);
+}
+function toggleTrack(track) {
+  editTracks(()=>{track.visible=!track.visible;return track.name});
+}
+function hideTracks() {
+  editTracks(()=>clip.tracks.forEach(track=>track.visible=false));
+}
+get('end').onclick=()=>editTracks(()=>{selected().end=frameTime(clip)});
+function drawTrack(area) {
+  const t=frameTime(clip);
+  editTracks(()=>{
+    if (clip.moving && !get('move').disabled) {
+      const track=selected();
+      track.keys=track.keys.filter(k=>Math.abs(k.t-t)>.001);
+      track.keys.push({...area,t});
+      track.keys.sort((a,b)=>a.t-b.t);
+      track.visible=false;
+      return track.name;
+    }
+    const name='Mask '+(get('track').length+1);
+    clip.tracks.push({name,begin:t,end:Infinity,keys:[{...area,t}]});
+    return name;
+  });
+}
+
+async function exportVideo() {
+  clip.video.pause();
+  busy(true);
+  message('Preparing masked video…');
+  let job, cancelled=false;
+  get('cancel').onclick=()=>{cancelled=true;job?.cancel()};
+  try {
+    const mb=await import('./vendor/mediabunny.min.mjs');
+    const target=new mb.BufferTarget();
+    const output=new mb.Output({format:new mb.WebMOutputFormat(),target});
+    const frame=document.createElement('canvas');
+    const result=document.createElement('canvas');
+    frame.width=result.width=canvas.width;
+    frame.height=result.height=canvas.height;
+    const source=frame.getContext('2d'), dest=result.getContext('2d');
+    let processed=0;
+    const keep=get('audio').checked;
+    job=await mb.Conversion.init({input:clip.input,output,tracks:'primary',tags:{},
+      audio:keep?{codec:'opus'}:{discard:true},
+      video:{codec:'vp9',forceTranscode:true,allowTransformationMetadata:false,
+        process(sample) {
+          source.clearRect(0,0,frame.width,frame.height);
+          sample.draw(source,0,0,frame.width,frame.height);
+          paint(frame,boxesAt(clip.tracks,sample.timestamp),dest,result);
+          processed++;
+          return result;
+        }}});
+    if (cancelled) return;
+    if (!job.isValid || job.utilizedTracks.length!==(keep?2:1)) throw Error('Unsupported tracks');
+    job.onProgress=p=>message('Exporting masked video · '+Math.floor(p*100)+'%');
+    await job.execute();
+    if (!processed || !target.buffer) throw Error('Missing video');
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([target.buffer],{type:'video/webm'}));
+    link.download='masked-video.webm';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    message('Exported. Review the downloaded video before sharing.');
+  } catch (error) {
+    if (!cancelled) {
+      console.error(error);
+      message('Export failed. Check codec support and available memory in Chrome.');
+    }
+  } finally {
+    if (cancelled) message('Export cancelled.');
+    busy(false);
+  }
+}

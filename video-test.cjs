@@ -1,0 +1,123 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try {
+ const p=await browser.newPage();
+ p.setDefaultTimeout(10000);
+ p.on('pageerror',console.error);
+ p.on('console',m=>{if(m.type()==='error')console.log(m.text())});
+ const external=[];
+ p.on('request',r=>{if(!/^(blob:|http:\/\/127\.0\.0\.1:8174\/)/.test(r.url()))external.push(r.url())});
+ await p.goto('http://127.0.0.1:8174/');
+ const regression=await p.evaluate(()=>{
+   const tracks=[];
+   for (const [i,score] of [.61,.92,.64].entries()) {
+     trackFrame(tracks,[{x:10+i,y:10,w:32,h:45,score},
+       {x:150,y:10,w:30,h:45,score:.66}],i*interval);
+   }
+   return tracks.filter(confirmedTrack).map(t=>t.keys.map(k=>k.x));
+ });
+ assert.deepEqual(regression,[[10,11,12]]);
+ // Simulate an unavailable native video image during initialization.
+ await p.evaluate(()=>{
+   const original=CanvasRenderingContext2D.prototype.drawImage;
+   CanvasRenderingContext2D.prototype.drawImage=function(source,...args) {
+     if (!(source instanceof HTMLVideoElement)) return original.call(this,source,...args);
+   };
+ });
+ await p.setInputFiles('#file',process.argv[2]);
+ await p.waitForSelector('#timeline');
+ async function checkFrame(time) {
+   const matches=await p.evaluate(async t=>{
+     const expected=await clip.sink.getCanvas(t);
+     const pixels=c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+     const reference=pixels(expected.canvas);
+     return clip.displayTime===expected.timestamp &&
+       pixels(photo).every((value,i)=>value===reference[i]) &&
+       JSON.stringify(masks)===JSON.stringify(boxesAt(clip.tracks,expected.timestamp));
+   },time);
+   assert.ok(matches,'Preview and masks should match the decoded frame');
+ }
+ await checkFrame(0);
+ console.log(await p.evaluate(()=>clip.tracks.map(t=>[t.keys.length,t.keys[0].x,t.keys.at(-1).x])));
+ assert.ok(await p.evaluate(()=>clip.tracks.some(track=>track.keys.length>=10 &&
+   Math.abs(track.keys[0].x-track.keys.at(-1).x)>80)));
+ const canvas=p.locator('canvas');
+ const {x,y,width,height}=await canvas.boundingBox();
+ const hit=await p.evaluate(()=>({x:masks[0].x+masks[0].w/2,y:masks[0].y+masks[0].h/2}));
+ await p.mouse.click(x+hit.x*width/480,y+hit.y*height/480);
+ assert.equal(await p.evaluate(()=>clip.tracks[0].visible),true);
+ await p.click('#undo');
+ await p.click('#play');
+ await p.waitForFunction(()=>clip.video.currentTime>.1);
+ await p.click('#play');
+ async function seekTo(t) {
+   await p.locator('#time').evaluate((el,t)=>{el.value=t;el.dispatchEvent(new Event('input'))},t);
+   await p.waitForFunction(()=>!clip.video.seeking && !get('frame').inert);
+ }
+ async function drag(left) {
+   await p.mouse.move(x+left,y+10);
+   await p.mouse.down();
+   await p.mouse.move(x+left+65,y+80);
+   await p.mouse.up();
+ }
+ await seekTo(1.9);
+ await checkFrame(1.9);
+ await seekTo(0);
+ await checkFrame(0);
+ await p.click('#next');
+ await p.waitForFunction(()=>!clip.video.seeking && !get('frame').inert && frameIndex(clip)===1);
+ await p.click('#back');
+ await p.waitForFunction(()=>!clip.video.seeking && !get('frame').inert && frameIndex(clip)===0);
+ await drag(10);
+ await seekTo(1);
+ await p.click('#move');
+ await drag(110);
+ await seekTo(.5);
+ assert.ok(await p.evaluate(()=>Math.abs(masks.at(-1).x*canvas.clientWidth/canvas.width-60)<6));
+ await seekTo(1.5);
+ await p.click('#end');
+ assert.ok(await p.evaluate(()=>!masks.some(m=>m.track.name)));
+ const download=async path=>{
+   const done=p.waitForEvent('download');
+   await p.click('#save');
+   await (await done).saveAs(path);
+ };
+ await download(process.argv[3]);
+ const bytes=require('node:fs').readFileSync(process.argv[3]).toString('base64');
+ const stats=await p.evaluate(async bytes=>{
+   const mb=await import('./vendor/mediabunny.min.mjs');
+   const output=new mb.Input({formats:mb.ALL_FORMATS,source:new mb.BufferSource(Uint8Array.fromBase64(bytes))});
+   const decoded=new mb.CanvasSink(await output.getPrimaryVideoTrack());
+   const originals=new mb.CanvasSink(await clip.input.getPrimaryVideoTrack());
+   const c=document.createElement('canvas');
+   c.width=c.height=480;
+   const g=c.getContext('2d');
+   let frames=0,maxError=0,minChange=Infinity;
+   for await(const f of decoded.canvases()) {
+     const raw=(await originals.getCanvas(f.timestamp+.002)).canvas;
+     const regions=boxesAt(clip.tracks,f.timestamp);
+     const box=regions[0];
+     const read=context=>context.getImageData(box.x,box.y,box.w,box.h).data;
+     g.drawImage(raw,0,0);
+     const before=read(g);
+     paint(raw,regions,g,c);
+     const expected=read(g);
+     g.drawImage(f.canvas,0,0);
+     const actual=read(g);
+     const error=data=>data.reduce((n,v,i)=>n+Math.abs(v-actual[i]),0)/data.length;
+     maxError=Math.max(maxError,error(expected));
+     minChange=Math.min(minChange,error(before));
+     frames++;
+   }
+   return {frames,maxError,minChange,silent:!(await output.getPrimaryAudioTrack())};
+ },bytes);
+ console.log(stats);
+ assert.equal(stats.frames,30);
+ assert.ok(stats.silent && stats.maxError<10 && stats.minChange>5);
+ await p.check('#audio');
+ await download(process.argv[3]+'.audio.webm');
+ assert.deepEqual(external,[]);
+ }finally{await browser.close()}
+})();

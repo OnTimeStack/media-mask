@@ -1,6 +1,7 @@
 import * as ort from './vendor/ort.wasm.min.mjs';
 
-ort.env.wasm.numThreads=1;
+// ONNX Runtime's external configuration key. Keep inference single-threaded.
+ort.env.wasm['numThreads']=1;
 let session;
 const surface=document.createElement('canvas');
 const context=surface.getContext('2d',{willReadFrequently:true});
@@ -17,11 +18,7 @@ export async function detectVideo(image) {
       await scanTile(image,scale,x,y,proposals);
     }
   }
-  const faces=[];
-  for (const box of proposals.sort((a,b)=>b.score-a.score)) {
-    if (!faces.some(other=>sameFace(other,box))) faces.push(box);
-  }
-  return faces.map(box=>({...paddedBox(image,box),score:box.score}));
+  return proposals;
 }
 
 async function scanTile(image,scale,x,y,proposals) {

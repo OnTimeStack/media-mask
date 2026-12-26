@@ -7,6 +7,8 @@ function closeVideo() {
     clip.input?.dispose();
     clip=null;
   }
+  get('reviewed').checked=false;
+  get('save').disabled=false;
   get('frame').inert=false;
   get('timeline').hidden=true;
   get('photoHelp').hidden=false;
@@ -21,7 +23,28 @@ function busy(active) {
   get('choose').disabled=active;
   get('editor').inert=active;
   get('cancel').hidden=!active;
+  if (clip) updateExport();
 }
+
+function exportAllowed() {
+  return canExportVideo({
+    reviewed:get('reviewed').checked,
+    busy:get('editor').inert,
+    ready:!!clip && Number.isFinite(clip.displayTime) && !clip.video.seeking && !get('frame').inert,
+    editing:!!start || !!clip?.moving
+  });
+}
+
+function updateExport() {
+  get('save').disabled=!exportAllowed();
+}
+
+function invalidateReview() {
+  get('reviewed').checked=false;
+  updateExport();
+}
+
+get('reviewed').onchange=updateExport;
 
 async function openVideo(file) {
   const video=document.createElement('video');
@@ -73,7 +96,8 @@ async function openVideo(file) {
       message('Scanning video · '+Math.floor(index/times.length*100)+'%');
       const t=times[index++];
       if (!sample) continue;
-      trackFrame(state.tracks,await detectVideo(sample.canvas),t);
+      const proposals=await detectVideo(sample.canvas);
+      state.tracks=trackFrame(state.tracks,videoMasks(sample.canvas,proposals),t);
     }
     if (state.cancelled) throw Error();
     state.tracks=state.tracks.filter(confirmedTrack);
@@ -185,14 +209,16 @@ function preview(state) {
   get('time').value=t;
   get('clock').textContent=t.toFixed(2)+' / '+state.video.duration.toFixed(2)+' s';
   render();
+  updateControls();
 }
 function seek(t) {
   clip.video.pause();
   clip.revision++;
   get('frame').inert=true;
+  updateExport();
   clip.video.currentTime=Math.max(0,Math.min(t,clip.video.duration));
 }
-get('audio').onchange=()=>{clip.video.muted=!get('audio').checked};
+get('audio').onchange=()=>{invalidateReview();clip.video.muted=!get('audio').checked};
 get('play').onclick=()=>clip.video.paused ? clip.video.play() : clip.video.pause();
 get('time').oninput=e=>seek(Number(e.target.value));
 get('back').onclick=()=>stepFrame(-1);
@@ -200,6 +226,7 @@ get('next').onclick=()=>stepFrame(1);
 
 function selected() { return clip.tracks.find(track=>track.name===get('track').value); }
 function updateControls() {
+  updateExport();
   get('undo').disabled=!clip.undo.length;
   get('reset').disabled=!clip.tracks.some(track=>track.visible);
   const track=selected(), t=frameTime(clip);
@@ -224,6 +251,7 @@ get('move').onclick=()=>{
 };
 
 function editTracks(change) {
+  invalidateReview();
   clip.video.pause();
   clip.undo.push(structuredClone(clip.tracks));
   if (clip.undo.length>25) clip.undo.shift();
@@ -233,6 +261,7 @@ function editTracks(change) {
   message('');
 }
 function undoVideo() {
+  invalidateReview();
   clip.video.pause();
   clip.tracks=clip.undo.pop();
   refreshTracks();
@@ -263,6 +292,10 @@ function drawTrack(area) {
 }
 
 async function exportVideo() {
+  if (!exportAllowed()) return;
+  const keep=get('audio').checked;
+  const approvedTracks=structuredClone(clip.tracks);
+  invalidateReview();
   clip.video.pause();
   busy(true);
   message('Preparing masked video…');
@@ -278,14 +311,13 @@ async function exportVideo() {
     frame.height=result.height=canvas.height;
     const source=frame.getContext('2d'), dest=result.getContext('2d');
     let processed=0;
-    const keep=get('audio').checked;
     job=await mb.Conversion.init({input:clip.input,output,tracks:'primary',tags:{},
       audio:keep?{codec:'opus'}:{discard:true},
       video:{codec:'vp9',forceTranscode:true,allowTransformationMetadata:false,
         process(sample) {
           source.clearRect(0,0,frame.width,frame.height);
           sample.draw(source,0,0,frame.width,frame.height);
-          paint(frame,boxesAt(clip.tracks,sample.timestamp),dest,result);
+          paint(frame,boxesAt(approvedTracks,sample.timestamp),dest,result);
           processed++;
           return result;
         }}});
@@ -293,6 +325,7 @@ async function exportVideo() {
     if (!job.isValid || job.utilizedTracks.length!==(keep?2:1)) throw Error('Unsupported tracks');
     job.onProgress=p=>message('Exporting masked video · '+Math.floor(p*100)+'%');
     await job.execute();
+    if (cancelled) return;
     if (!processed || !target.buffer) throw Error('Missing video');
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([target.buffer],{type:'video/webm'}));

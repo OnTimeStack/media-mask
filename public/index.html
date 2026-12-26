@@ -3,8 +3,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,"><title>Media Mask · Photo and video editor</title><link rel="stylesheet" href="style.css">
-<script defer src="vendor/face-api.min.js"></script><script defer src="editor.js"></script>
-<script defer src="tracking.js"></script><script defer src="video.js"></script></head><body>
+<script defer src="vendor/face-api.min.js"></script>
+<script defer src="masks.js"></script>
+<script defer src="review.js"></script>
+<script defer src="view.js"></script>
+<script defer src="photo-detector.js"></script>
+<script defer src="tracking.js"></script>
+<script defer src="video.js"></script>
+<script defer src="editor.js"></script></head><body>
 <header><strong><svg width="36" height="36" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="11" fill="#6745df"/><path d="M8 15V9H14M22 9H28V15M8 21V27H14M22 27H28V21" stroke="white" stroke-width="2.4"/><circle cx="18" cy="18" r="5" fill="white"/></svg>Media Mask</strong>
 <span class="badge">Local processing</span></header>
 <main>
@@ -39,6 +45,7 @@
 <div class="row"><label>Manual mask <select id="track"></select></label>
 <button id="move" class="light">Set position</button><button id="end" class="light">End here</button>
 <label><input type="checkbox" id="audio"> Keep original audio</label></div>
+<label><input type="checkbox" id="reviewed"> I reviewed the entire clip, masks and audio choice for this export.</label>
 <small>Click to reveal or hide a whole track. Drag to add a mask from here to the end. Seek, then set its next position or end it here.</small>
 </div>
 <p id="count"></p>

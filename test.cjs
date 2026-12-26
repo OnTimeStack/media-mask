@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
  const page=await browser.newPage();
  const external=[];
  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8174/')) external.push(r.url())});
- page.on('pageerror',console.error);
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
  page.on('console',msg=>{if(msg.type()==='error')console.error(msg.text())});
  await page.goto('http://127.0.0.1:8174/');
  const data=await page.evaluate(()=>{
@@ -16,7 +17,7 @@ const assert = require('node:assert/strict');
    return c.toDataURL().split(',')[1];
  });
  async function upload(){
-   await page.setInputFiles('input',{name:'pattern.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
+   await page.setInputFiles('#file',{name:'pattern.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
    await page.waitForSelector('#editor:not([hidden])',{timeout:5000}).catch(async e=>{console.log(await page.innerText('body'));throw e});
    console.log(await page.innerText('#status'));
  }
@@ -52,6 +53,7 @@ const assert = require('node:assert/strict');
  await page.click('#undo');assert.equal(await pixel(420),0);
  await page.evaluate(()=>{faceapi.detectAllFaces=()=>{throw Error()}});
  await upload();assert.match(await page.innerText('#status'),/unavailable/);
+ assert.deepEqual(errors,[]);
  assert.deepEqual(external,[]);
  console.log('Passed');
  } finally {await browser.close()}

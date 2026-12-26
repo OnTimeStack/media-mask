@@ -5,15 +5,16 @@ const assert=require('node:assert/strict');
  try {
  const p=await browser.newPage();
  p.setDefaultTimeout(10000);
- p.on('pageerror',console.error);
+ const errors=[];
+ p.on('pageerror',error=>errors.push(error.message));
  p.on('console',m=>{if(m.type()==='error')console.log(m.text())});
  const external=[];
  p.on('request',r=>{if(!/^(blob:|http:\/\/127\.0\.0\.1:8174\/)/.test(r.url()))external.push(r.url())});
  await p.goto('http://127.0.0.1:8174/');
  const regression=await p.evaluate(()=>{
-   const tracks=[];
+   let tracks=[];
    for (const [i,score] of [.61,.92,.64].entries()) {
-     trackFrame(tracks,[{x:10+i,y:10,w:32,h:45,score},
+     tracks=trackFrame(tracks,[{x:10+i,y:10,w:32,h:45,score},
        {x:150,y:10,w:30,h:45,score:.66}],i*interval);
    }
    return tracks.filter(confirmedTrack).map(t=>t.keys.map(k=>k.x));
@@ -27,7 +28,17 @@ const assert=require('node:assert/strict');
    };
  });
  await p.setInputFiles('#file',process.argv[2]);
- await p.waitForSelector('#timeline');
+ await p.waitForSelector('#editor:not([hidden]) #timeline:not([hidden])');
+ assert.ok(await p.isDisabled('#save'));
+ const unexpected=[];
+ const onDownload=()=>unexpected.push('unreviewed export');
+ p.on('download',onDownload);
+ await p.evaluate(()=>exportVideo());
+ p.off('download',onDownload);
+ assert.deepEqual(unexpected,[]);
+ assert.ok(await p.isDisabled('#save'));
+ await p.check('#reviewed');
+ assert.ok(await p.isEnabled('#save'));
  async function checkFrame(time) {
    const matches=await p.evaluate(async t=>{
      const expected=await clip.sink.getCanvas(t);
@@ -48,7 +59,10 @@ const assert=require('node:assert/strict');
  const hit=await p.evaluate(()=>({x:masks[0].x+masks[0].w/2,y:masks[0].y+masks[0].h/2}));
  await p.mouse.click(x+hit.x*width/480,y+hit.y*height/480);
  assert.equal(await p.evaluate(()=>clip.tracks[0].visible),true);
+ assert.ok(await p.isDisabled('#save'));
+ await p.check('#reviewed');
  await p.click('#undo');
+ assert.ok(await p.isDisabled('#save'));
  await p.click('#play');
  await p.waitForFunction(()=>clip.video.currentTime>.1);
  await p.click('#play');
@@ -80,6 +94,8 @@ const assert=require('node:assert/strict');
  await p.click('#end');
  assert.ok(await p.evaluate(()=>!masks.some(m=>m.track.name)));
  const download=async path=>{
+   assert.ok(await p.isDisabled('#save'));
+   await p.check('#reviewed');
    const done=p.waitForEvent('download');
    await p.click('#save');
    await (await done).saveAs(path);
@@ -116,8 +132,25 @@ const assert=require('node:assert/strict');
  console.log(stats);
  assert.equal(stats.frames,30);
  assert.ok(stats.silent && stats.maxError<10 && stats.minChange>5);
+ await p.check('#reviewed');
  await p.check('#audio');
- await download(process.argv[3]+'.audio.webm');
+ const audioPath=process.argv[3]+'.audio.webm';
+ await download(audioPath);
+ const audioBytes=require('node:fs').readFileSync(audioPath).toString('base64');
+ assert.equal(await p.evaluate(async bytes=>{
+   const mb=await import('./vendor/mediabunny.min.mjs');
+   const output=new mb.Input({formats:mb.ALL_FORMATS,source:new mb.BufferSource(Uint8Array.fromBase64(bytes))});
+   try {return (await output.getPrimaryAudioTrack())?.codec}
+   finally {output.dispose()}
+ },audioBytes),'opus');
+ assert.ok(await p.isDisabled('#save'));
+ await p.check('#reviewed');
+ await p.setInputFiles('#file',process.argv[2]);
+ await p.waitForSelector('#editor:not([hidden]) #timeline:not([hidden])');
+ assert.ok(!await p.isChecked('#reviewed'));
+ assert.ok(!await p.isChecked('#audio'));
+ assert.ok(await p.isDisabled('#save'));
+ assert.deepEqual(errors,[]);
  assert.deepEqual(external,[]);
  }finally{await browser.close()}
 })();

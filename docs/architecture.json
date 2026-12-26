@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "status": "accepted",
+  "decision": "functional-core",
+  "owner": "Media Mask project owner",
+  "rationale": "Isolate geometry, tracking and review decisions so they can be tested without browser APIs. Shared controllers made changes in either workflow affect the other.",
+  "consequences": "Keep browser state in the shell and pass values to the core. Extra script wiring and integration tests are required.",
+  "modules": [
+    {
+      "path": "public/editor.js",
+      "imports": [
+        "public/masks.js",
+        "public/photo-detector.js",
+        "public/video.js",
+        "public/view.js"
+      ],
+      "effects": [
+        "canvas",
+        "dom"
+      ],
+      "role": "presentation"
+    },
+    {
+      "path": "public/masks.js",
+      "imports": [],
+      "effects": [],
+      "role": "domain"
+    },
+    {
+      "path": "public/photo-detector.js",
+      "imports": [
+        "public/masks.js"
+      ],
+      "effects": [
+        "canvas",
+        "dom"
+      ],
+      "role": "adapter"
+    },
+    {
+      "path": "public/review.js",
+      "imports": [],
+      "effects": [],
+      "role": "domain"
+    },
+    {
+      "path": "public/tracking.js",
+      "imports": [],
+      "effects": [],
+      "role": "domain"
+    },
+    {
+      "path": "public/vendor/face-api.min.js",
+      "imports": [
+        "package:sha256-5d66ec95338d7fcc365ce15481b8599baf4b6e22c9a624b76d4ca821a669a659"
+      ],
+      "effects": [],
+      "role": "adapter"
+    },
+    {
+      "path": "public/vendor/mediabunny.min.mjs",
+      "imports": [
+        "package:sha256-e3792bdb58f6ea8de3d74a30b380057661a7621447a54df21090a0b3c8da8d8b"
+      ],
+      "effects": [],
+      "role": "adapter"
+    },
+    {
+      "path": "public/vendor/ort-wasm-simd-threaded.mjs",
+      "imports": [
+        "package:sha256-30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8"
+      ],
+      "effects": [],
+      "role": "adapter"
+    },
+    {
+      "path": "public/vendor/ort.wasm.min.mjs",
+      "imports": [
+        "package:sha256-6ef726f355b791129f7ddf3f62e7877a16b9b777abe87004b8ab306e6b9cf265"
+      ],
+      "effects": [],
+      "role": "adapter"
+    },
+    {
+      "path": "public/video-detector.js",
+      "imports": [
+        "public/vendor/ort.wasm.min.mjs"
+      ],
+      "effects": [
+        "canvas",
+        "dom"
+      ],
+      "role": "adapter"
+    },
+    {
+      "path": "public/video.js",
+      "imports": [
+        "public/masks.js",
+        "public/review.js",
+        "public/tracking.js",
+        "public/vendor/mediabunny.min.mjs",
+        "public/video-detector.js",
+        "public/view.js"
+      ],
+      "effects": [
+        "canvas",
+        "dom",
+        "media"
+      ],
+      "role": "presentation"
+    },
+    {
+      "path": "public/view.js",
+      "imports": [],
+      "effects": [
+        "canvas",
+        "dom"
+      ],
+      "role": "presentation"
+    }
+  ]
+}

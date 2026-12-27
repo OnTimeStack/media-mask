@@ -8,7 +8,9 @@ function closeVideo() {
     clip=null;
   }
   get('reviewed').checked=false;
-  get('save').disabled=false;
+  get('save').disabled=true;
+  get('reviewed').disabled=true;
+  get('reviewText').textContent='I reviewed this photo and all visible faces.';
   get('frame').inert=false;
   get('timeline').hidden=true;
   get('photoHelp').hidden=false;
@@ -26,17 +28,31 @@ function busy(active) {
   if (clip) updateExport();
 }
 
+function exportState() {
+  const ready = clip
+    ? Number.isFinite(clip.displayTime) && !clip.video.seeking && !get('frame').inert
+    : !!photo;
+  return {
+    ready: ready && !get('editor').hidden,
+    busy: get('editor').inert || get('choose').disabled,
+    editing: !!start || !!clip?.moving,
+    reviewed: get('reviewed').checked,
+    masked: clip
+      ? clip.tracks.some(track => !track.visible && track.end > Math.max(0, track.begin))
+      : masks.some(mask => !mask.visible),
+  };
+}
+
 function exportAllowed() {
-  return canExportVideo({
-    reviewed:get('reviewed').checked,
-    busy:get('editor').inert,
-    ready:!!clip && Number.isFinite(clip.displayTime) && !clip.video.seeking && !get('frame').inert,
-    editing:!!start || !!clip?.moving
-  });
+  return canExportMedia(exportState());
 }
 
 function updateExport() {
-  get('save').disabled=!exportAllowed();
+  const state = exportState();
+  const warning = state.masked ? '' : 'No active masks. Add a mask or hide a revealed region before exporting.';
+  if (get('protection').textContent !== warning) get('protection').textContent = warning;
+  get('reviewed').disabled = !state.masked || !state.ready || state.editing || state.busy;
+  get('save').disabled = !canExportMedia(state);
 }
 
 function invalidateReview() {
@@ -113,6 +129,7 @@ async function openVideo(file) {
     get('timeline').hidden=false;
     get('photoHelp').hidden=true;
     get('save').textContent='Export WebM';
+    get('reviewText').textContent='I reviewed the entire clip, masks and audio choice for this export.';
     state.revision=0;
     await decodePosition(state);
     if (state.cancelled) throw Error();
@@ -246,6 +263,7 @@ get('track').onchange=()=>{clip.moving=false;updateControls()};
 get('move').onclick=()=>{
   clip.video.pause();
   clip.moving=!clip.moving;
+  invalidateReview();
   message(clip.moving?'Drag a new rectangle for the selected mask.':'');
   updateControls();
 };
@@ -292,7 +310,7 @@ function drawTrack(area) {
 }
 
 async function exportVideo() {
-  if (!exportAllowed()) return;
+  if (!clip || !exportAllowed()) return;
   const keep=get('audio').checked;
   const approvedTracks=structuredClone(clip.tracks);
   invalidateReview();
@@ -310,14 +328,16 @@ async function exportVideo() {
     frame.width=result.width=canvas.width;
     frame.height=result.height=canvas.height;
     const source=frame.getContext('2d'), dest=result.getContext('2d');
-    let processed=0;
+    let processed=0, maskedFrames=0;
     job=await mb.Conversion.init({input:clip.input,output,tracks:'primary',tags:{},
       audio:keep?{codec:'opus'}:{discard:true},
       video:{codec:'vp9',forceTranscode:true,allowTransformationMetadata:false,
         process(sample) {
           source.clearRect(0,0,frame.width,frame.height);
           sample.draw(source,0,0,frame.width,frame.height);
-          paint(frame,boxesAt(approvedTracks,sample.timestamp),dest,result);
+          const regions=boxesAt(approvedTracks,sample.timestamp);
+          if (regions.some(box=>!box.visible)) maskedFrames++;
+          paint(frame,regions,dest,result);
           processed++;
           return result;
         }}});
@@ -326,7 +346,7 @@ async function exportVideo() {
     job.onProgress=p=>message('Exporting masked video · '+Math.floor(p*100)+'%');
     await job.execute();
     if (cancelled) return;
-    if (!processed || !target.buffer) throw Error('Missing video');
+    if (!maskedFrames || processed !== clip.frames.length || !target.buffer) throw Error('Missing video');
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([target.buffer],{type:'video/webm'}));
     link.download='masked-video.webm';

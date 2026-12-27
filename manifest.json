@@ -1,12 +1,29 @@
 {
-  "task": "MASK-03",
+  "task": "MASK-05",
   "scope": [
     ".github/workflows/ots-governance.yml",
     ".github/ots-sdlc/",
     "README.md",
     "PLAN.md",
-    "manifest.json"
+    "manifest.json",
+    ".devcontainer.json",
+    ".devcontainer-lock.json",
+    "public/",
+    "docs/",
+    "tests/",
+    "test.cjs",
+    "video-test.cjs",
+    "package.json",
+    "package-lock.json",
+    ".github/workflows/product.yml",
+    ".gitignore",
+    "AGENTS.md",
+    "RULES.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".python-version",
+    ".nvmrc"
   ],
   "architecture": "functional-core",
-  "verification": "Local rehearsal of versioned governance and browser regressions"
+  "verification": "Run RC13 checks, synthetic browser regressions, negative controls and site inventory checks without approving deployment."
 }

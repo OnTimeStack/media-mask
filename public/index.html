@@ -37,7 +37,7 @@
 <button hidden class="light" id="cancel">Cancel</button>
 <section id="editor" hidden>
 <div class="row"><h2>Review masks</h2><button id="change" class="light">New file</button></div>
-<div class="stage"><div id="frame"><canvas></canvas><div id="outline" hidden></div></div></div>
+<div class="stage"><div id="frame"><canvas aria-label="Media preview" aria-describedby="count"></canvas><div id="outline" hidden></div></div></div>
 <div id="timeline" hidden>
 <div class="row"><button id="play">Play</button><button id="back" class="light" title="Previous frame" aria-label="Previous frame">‹</button>
 <input type="range" min="0" step="0.001" id="time" aria-label="Video position">
@@ -45,11 +45,25 @@
 <div class="row"><label>Manual mask <select id="track"></select></label>
 <button id="move" class="light">Set position</button><button id="end" class="light">End here</button>
 <label><input type="checkbox" id="audio"> Keep original audio</label></div>
-<label><input type="checkbox" id="reviewed"> I reviewed the entire clip, masks and audio choice for this export.</label>
 <small>Click to reveal or hide a whole track. Drag to add a mask from here to the end. Seek, then set its next position or end it here.</small>
 </div>
 <p id="count"></p>
 <p id="photoHelp">Click a box to reveal or hide it. Drag anywhere to add a blur.</p>
-<div class="row"><button id="undo" class="light">Undo</button><button id="reset" class="light">Hide all</button><button id="save">Download PNG</button></div>
+<details id="keyboard">
+<summary>Keyboard controls and precise placement</summary>
+<div class="row"><label>Mask <select id="maskList"></select></label>
+<button class="light" id="toggleMask">Reveal or hide</button></div>
+<p id="placement">Enter percentages from the top left. For video, pause at the frame to edit. Use Set position to move a manual mask.</p>
+<div class="row" role="group" aria-describedby="placement" aria-label="Rectangle in percent">
+<label>Left <input id="left" type="number" required min="0" max="99" value="25"></label>
+<label>Top <input id="top" type="number" required min="0" max="99" value="25"></label>
+<label>Width <input id="width" type="number" required min="1" max="100" value="50"></label>
+<label>Height <input id="height" type="number" required min="1" max="100" value="50"></label>
+<button class="light" id="applyMask">Apply rectangle</button>
+</div></details>
+<p id="protection" role="status">Add a mask before exporting.</p>
+<label class="confirmation"><input type="checkbox" autocomplete="off" id="reviewed" disabled>
+<span id="reviewText">I reviewed this photo and all visible faces.</span></label>
+<div class="row"><button id="undo" class="light">Undo</button><button id="reset" class="light">Hide all</button><button id="save" disabled>Download PNG</button></div>
 <small>Check for missed faces, names and other identifying details before sharing.</small>
 </section></main></body></html>

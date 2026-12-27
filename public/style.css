@@ -40,3 +40,15 @@ canvas{display:block;max-width:100%;max-height:55vh;touch-action:none;cursor:cro
 #move[aria-pressed=true]{background:#6342d7;color:white}
 .box[data-label]:after{content:attr(data-label);position:absolute;left:0;top:0;white-space:nowrap;font-size:12px;background:#382786;color:white;padding:1px 4px;border-radius:2px}
 body:has(#timeline:not([hidden])) canvas{max-height:46vh}
+#keyboard{max-width:760px;margin:14px auto;padding:12px;border-radius:12px;background:white;text-align:left}
+#keyboard summary{cursor:pointer;color:#5136ae;font-weight:600}
+#keyboard input{width:5em}
+#keyboard select{max-width:100%}
+#keyboard label{font-size:14px}
+#keyboard input,#keyboard select{padding:8px;border:1px solid #857fa0;border-radius:6px;background:white;color:inherit}
+#protection{color:#8a370d;font-weight:600}
+#protection:empty{display:none}
+.confirmation{display:inline-flex;align-items:flex-start;gap:8px;text-align:left}
+.confirmation input{margin-top:5px;accent-color:#6342d7}
+:focus-visible{outline:3px solid #5136ae;outline-offset:3px}
+@media(max-width:420px){header{gap:6px;padding:14px 3%}.badge{font-size:11px;padding:4px 7px}strong{font-size:16px}}

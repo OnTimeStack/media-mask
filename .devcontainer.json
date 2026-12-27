@@ -1,0 +1,17 @@
+{
+  "name": "Development - node + python",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm@sha256:06701e75787b0b948709e803f95b42cabf37607b1c308c57471d6f0252149d87",
+  "remoteUser": "vscode",
+  "features": {
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "24.21.0",
+      "installYarnUsingApt": false,
+      "pnpmVersion": "none",
+      "npmVersion": "11.19.0"
+    },
+    "ghcr.io/devcontainers/features/python:1.8.2": {
+      "version": "3.13.12",
+      "installTools": false
+    }
+  }
+}

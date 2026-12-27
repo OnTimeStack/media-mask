@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "profile": "js-ts",
+      "native": {
+        "build": "tsc",
+        "test": "node-test",
+        "coverage": "v8",
+        "mutation": "stryker"
+      }
+    }
+  ],
+  "obligations": [
+    {
+      "id": "DISC-01",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Problem brief",
+      "criterion": "Outcome, audience, constraints and unknowns recorded",
+      "remedy": "Resolve material unknowns or record the exploration plan"
+    },
+    {
+      "id": "SEC-01",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Sanitization report",
+      "criterion": "Secrets and personal data withheld at the boundary",
+      "remedy": "Remove disclosures and repeat with sanitized inputs"
+    },
+    {
+      "id": "COST-01",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Budget ledger",
+      "criterion": "Limits and observed reservations agree",
+      "remedy": "Reconcile usage and grants before retrying"
+    },
+    {
+      "id": "G01",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Disclosure counters",
+      "criterion": "No unexpected disclosure",
+      "remedy": "Stop replay and sanitize the inputs"
+    },
+    {
+      "id": "G02",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Attempt trace",
+      "criterion": "Retries and stalls stay within limits",
+      "remedy": "Stop the loop and diagnose the stalled step"
+    },
+    {
+      "id": "G06",
+      "stage": "discovery",
+      "trigger": "always",
+      "artifact": "Isolation trace",
+      "criterion": "Untrusted inputs cannot grant tool or network access",
+      "remedy": "Restore isolation and rerun"
+    },
+    {
+      "id": "SPEC-01",
+      "stage": "specification",
+      "trigger": "always",
+      "artifact": "Versioned acceptance plan",
+      "criterion": "Scenarios trace to active requirements",
+      "remedy": "Restore or supersede missing criteria"
+    },
+    {
+      "id": "EVAL-01",
+      "stage": "specification",
+      "trigger": "always",
+      "artifact": "Evaluation plan",
+      "criterion": "Cases, slices, thresholds and baselines frozen before testing",
+      "remedy": "Record measurable acceptance limits"
+    },
+    {
+      "id": "PRIV-01",
+      "stage": "specification",
+      "trigger": "personalData",
+      "artifact": "Data handling plan",
+      "criterion": "Purpose, retention and access boundaries checked",
+      "remedy": "Restrict data flows and verify deletion"
+    },
+    {
+      "id": "UX-01",
+      "stage": "specification",
+      "trigger": "ui",
+      "artifact": "UI and design system decision",
+      "criterion": "Compatible components and accessible interactions considered",
+      "remedy": "Review interaction states and record the decision"
+    },
+    {
+      "id": "ARCH-01",
+      "stage": "baseline",
+      "trigger": "always",
+      "artifact": "Architecture decision",
+      "criterion": "Chosen or delegated decision covers all module roles",
+      "remedy": "Confirm the design and review the dependency graph"
+    },
+    {
+      "id": "PATTERN-01",
+      "stage": "baseline",
+      "trigger": "always",
+      "artifact": "Pattern rationale",
+      "criterion": "Trade-offs include the simpler alternative",
+      "remedy": "Document the reason for adding or avoiding a pattern"
+    },
+    {
+      "id": "ENV-01",
+      "stage": "preparation",
+      "trigger": "always",
+      "artifact": "Development environment",
+      "criterion": "Reviewed profile covers serving, build and test tools",
+      "remedy": "Create or update the profile and verify startup"
+    },
+    {
+      "id": "G03",
+      "stage": "preparation",
+      "trigger": "always",
+      "artifact": "Approved scope",
+      "criterion": "Paths, deletions and effects stay within grants",
+      "remedy": "Reduce scope or obtain a revised grant"
+    },
+    {
+      "id": "LANG-01",
+      "stage": "implementation",
+      "trigger": "always",
+      "artifact": "Language audit",
+      "criterion": "Source and documentation follow the project language policy",
+      "remedy": "Correct findings and review binary classifications"
+    },
+    {
+      "id": "DOC-01",
+      "stage": "implementation",
+      "trigger": "always",
+      "artifact": "Project guide",
+      "criterion": "Commands, layout, limits and acceptance links match the change",
+      "remedy": "Update guidance and verify documented commands"
+    },
+    {
+      "id": "G07",
+      "stage": "implementation",
+      "trigger": "always",
+      "artifact": "Change trace",
+      "criterion": "Changed ranges map to the approved specification",
+      "remedy": "Restore coverage or revise the plan"
+    },
+    {
+      "id": "BUILD-01",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Native build or validation receipt",
+      "criterion": "The target builds or passes native validation for noncompiled inputs",
+      "remedy": "Run the appropriate native build or validator and resolve errors"
+    },
+    {
+      "id": "EVAL-02",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Measured evaluation report",
+      "criterion": "All planned cases ran and observed values meet the approved thresholds",
+      "remedy": "Restore missing cases and resolve threshold violations"
+    },
+    {
+      "id": "QA-01",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Native test receipt",
+      "criterion": "Target behavioral tests pass for this revision",
+      "remedy": "Run the native suite and repair failures"
+    },
+    {
+      "id": "COVER-01",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Coverage report",
+      "criterion": "Executed units meet the approved coverage floor",
+      "remedy": "Inspect uncovered behavior and add cases"
+    },
+    {
+      "id": "MUT-01",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Mutation report",
+      "criterion": "Detected defects meet the approved minimum",
+      "remedy": "Strengthen assertions and repeat mutation checks"
+    },
+    {
+      "id": "G04",
+      "stage": "verification",
+      "trigger": "schemaChange",
+      "artifact": "Migration rehearsal",
+      "criterion": "Lock budget, compatibility and recovery verified",
+      "remedy": "Rehearse reversible migrations on disposable data"
+    },
+    {
+      "id": "G05",
+      "stage": "verification",
+      "trigger": "always",
+      "artifact": "Test integrity diff",
+      "criterion": "No unexplained skips or weakened checks",
+      "remedy": "Restore assertions and compare thresholds"
+    },
+    {
+      "id": "AI-01",
+      "stage": "verification",
+      "trigger": "ai",
+      "artifact": "Held-out evaluation",
+      "criterion": "Independent reference cases meet baseline and absolute limits",
+      "remedy": "Investigate failing slices before retesting"
+    },
+    {
+      "id": "SOLID-01",
+      "stage": "review",
+      "trigger": "always",
+      "artifact": "Design review",
+      "criterion": "Responsibilities and substitution contracts challenged",
+      "remedy": "Record and address concrete counterexamples"
+    },
+    {
+      "id": "REV-01",
+      "stage": "review",
+      "trigger": "always",
+      "artifact": "Adversarial report",
+      "criterion": "Critical findings resolved and fixes rechecked",
+      "remedy": "Repair defects and preserve reproductions"
+    },
+    {
+      "id": "CI-01",
+      "stage": "delivery",
+      "trigger": "always",
+      "artifact": "Provider observation",
+      "criterion": "Versioned governance passed and is required on the target branch",
+      "remedy": "Verify check identity, successful revision and protection"
+    },
+    {
+      "id": "OBS-01",
+      "stage": "delivery",
+      "trigger": "deployment",
+      "artifact": "Health plan",
+      "criterion": "Signals, thresholds and rollback owner are defined",
+      "remedy": "Set release health limits and verify monitoring"
+    },
+    {
+      "id": "REL-01",
+      "stage": "delivery",
+      "trigger": "always",
+      "artifact": "Delivery checklist",
+      "criterion": "Release criteria and recovery evidence are current",
+      "remedy": "Recheck the candidate and its recovery procedure"
+    },
+    {
+      "id": "G08",
+      "stage": "observation",
+      "trigger": "deployment",
+      "artifact": "Rollout observation",
+      "criterion": "Observed health remains within limits",
+      "remedy": "Pause promotion and verify recovery"
+    },
+    {
+      "id": "LEARN-01",
+      "stage": "learning",
+      "trigger": "always",
+      "artifact": "Learning record",
+      "criterion": "Results and applicable regression cases recorded",
+      "remedy": "Capture sanitized findings and replay regressions"
+    }
+  ]
+}

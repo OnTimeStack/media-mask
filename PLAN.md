@@ -52,3 +52,31 @@ Given a public repository, when deploying the public directory to the root of gh
 Use the existing decision and test plan. Generate a read-only GitHub workflow, compare it with a separate baseline, and verify it with the current project and disposable regressions.
 - Given a modified verifier or decision record, when comparing to the base, then reject the substitution.
 - Given an unchanged local model, when checking dependencies, then verify the digest without decoding it as source.
+
+## MASK-04 reproducible environment
+Keep the static server and test runner independent of production. Add a Dev Container for Python and Node, update local guidance and exercise the new governance policy against an independent copy.
+- Given an unchanged checkout, when checking the profile, then it covers the local server and test runner without starting services.
+- Given a deleted profile or an injected lifecycle command, when the trusted verifier runs, then delivery is blocked.
+
+## MASK-05 export safety and verification
+
+Keep Functional Core, Imperative Shell. Share a pure export decision between both media types. Let the browser coordinate confirmation, editing, keyboard controls and local downloads. Preserve the existing models, local processing, manual correction and silent video default.
+
+1. Reproduce the missing review and detector outage cases with synthetic inputs. Test a healthy edit and the last decoded video frame.
+2. Invalidate confirmation on file changes, edits, undo, audio changes and export. Require an active mask before any download.
+3. Support keyboard selection, reveal and rectangle entry. Test a narrow viewport and measure deterministic detection examples.
+4. Reconcile MASK-03 and MASK-04 with the reviewed record, check the RC13 policy separately and run browser tests against an isolated copy of the exact site. Keep the protected baseline until a separately reviewed transition.
+
+## MASK-05 acceptance checks
+
+- Given a detector outage or no detections, when a photo opens, then no original can be downloaded.
+- Given a manual correction, when the reviewer confirms the result, then exactly one masked download is enabled.
+- Given a reviewed selection, when a mask changes or all masks are revealed, then an old confirmation cannot authorize an export.
+- Given a keyboard user, when a rectangle is entered or a mask toggled, then the same policy and undo rules apply as with pointer edits.
+- Given a moving synthetic target, when the clip is decoded, then the expected face remains covered through the final frame and default audio is absent.
+- Given an isolated regression that ignores confirmation, when the product suite runs, then the export policy test fails even if the documentation changes.
+- Given a tested static site, when a release candidate is prepared, then every file must match the tested inventory before publication.
+- Given two crossing detections, when both remain present, then preserve two regions without assuming identity.
+- Given a short occlusion, when a face reappears within the tracking window, then interpolate the missing sample. A longer gap must not join separate tracks.
+- Given a blank pattern, when running the photo detector, then expect zero regions. For two injected proposals require exactly one mask per target. For video require one automatic mask covering the known target in all 30 decoded frames, including the last.
+- Given the first synthetic video frame as a photo, when the separate photo detector runs, then cover the same central target exactly once and clear the video confirmation.

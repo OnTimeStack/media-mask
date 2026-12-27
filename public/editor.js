@@ -40,6 +40,7 @@ async function load(file) {
     get('welcome').hidden = false;
   } finally {
     get('choose').disabled = false;
+    updateExport();
   }
 }
 
@@ -57,12 +58,10 @@ function remember() {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (start || e.button !== 0) return;
-  if (clip) {
-    clip.video.pause();
-    invalidateReview();
-  }
+  if (clip) clip.video.pause();
   canvas.setPointerCapture((pointer = e.pointerId));
   start = point(e);
+  invalidateReview();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!start || pointer !== e.pointerId) return;
@@ -72,6 +71,7 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('lostpointercapture', (e) => {
   if (pointer === e.pointerId) {
     start = null;
+    updateExport();
     get('outline').hidden = true;
   }
 });
@@ -83,39 +83,88 @@ canvas.addEventListener('pointerup', (e) => {
   get('outline').hidden = true;
   if ((Math.max(area.w, area.h) * canvas.clientWidth) / canvas.width < 4) {
     const hit = masks.findLast((m) => x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h);
-    if (!hit) return;
-    if (clip) return toggleTrack(hit.track);
-    remember();
-    hit.visible = !hit.visible;
+    if (hit) toggleMask(hit);
   } else {
-    if (area.w < 2 || area.h < 2) return;
-    if (clip) return drawTrack(area);
-    remember();
-    masks.push(area);
+    applyRectangle(area);
   }
-  render();
+  updateExport();
 });
+
+function toggleMask(hit) {
+  if (clip) return toggleTrack(hit.track);
+  remember();
+  hit.visible = !hit.visible;
+  render();
+  invalidateReview();
+}
+
+function applyRectangle(area) {
+  if (area.w <= tile.width || area.h <= tile.height) {
+    message('Choose a rectangle larger than 5 pixels on each side.');
+    return;
+  }
+  if (clip) return drawTrack(area);
+  remember();
+  masks.push(area);
+  render();
+  invalidateReview();
+}
+
+get('toggleMask').onclick = () => {
+  const hit = masks[get('maskList').selectedIndex];
+  if (hit && !get('frame').inert && !start) toggleMask(hit);
+};
+
+get('applyMask').onclick = () => {
+  if (get('frame').inert || start) return;
+  if (clip) clip.video.pause();
+  const fields = ['left', 'top', 'width', 'height'].map(get);
+  if (!fields.every((field) => field.reportValidity())) return;
+  const [x, y, w, h] = fields.map((field) => field.valueAsNumber);
+  if (x + w > 100 || y + h > 100) {
+    message('The rectangle must fit inside the image.');
+    return;
+  }
+  const at = (width, percent) => Math.round((width * percent) / 100);
+  applyRectangle(
+    rectangle(
+      { x: at(canvas.width, x), y: at(canvas.height, y) },
+      { x: at(canvas.width, x + w), y: at(canvas.height, y + h) },
+    ),
+  );
+};
 get('undo').onclick = () => {
   if (clip) return undoVideo();
   masks = historyStack.pop();
   render();
+  invalidateReview();
 };
 get('reset').onclick = () => {
   if (clip) return hideTracks();
   remember();
   masks.forEach((m) => (m.visible = false));
   render();
+  invalidateReview();
 };
-get('save').onclick = () => {
+get('save').onclick = async () => {
   if (clip) return exportVideo();
-  canvas.toBlob((blob) => {
-    if (!blob) return message('Export failed. Try a smaller photo.');
+  if (!exportAllowed()) return;
+  get('choose').disabled = get('editor').inert = true;
+  invalidateReview();
+  try {
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+    if (!blob) throw Error();
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = 'masked-photo.png';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  });
+  } catch {
+    message('Export failed. Try a smaller photo.');
+  } finally {
+    get('choose').disabled = get('editor').inert = false;
+    updateExport();
+  }
 };
 get('change').onclick = get('choose').onclick = () => get('file').click();
 get('file').onchange = (e) => {

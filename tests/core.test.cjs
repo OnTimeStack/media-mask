@@ -11,22 +11,38 @@ for (const file of ['masks', 'tracking', 'review']) {
 
 describe('Functional core', () => {
   it('Given a reverse drag, when measuring the mask, then geometry is normalized', () => {
-    const result = core.rectangle({ x: 12, y: 11 }, { x: 2, y: 1 });
+    // Given
+    const start = { x: 12, y: 11 };
+    // When
+    const result = core.rectangle(start, { x: 2, y: 1 });
+    // Then
+    assert.equal(result.x, 2);
     assert.deepEqual({ ...result }, { x: 2, y: 1, w: 10, h: 10 });
   });
   it('Given a face on the image edge, when adding padding, then the mask stays inside the photo', () => {
-    const box = core.paddedBox(
-      { width: 30, height: 20 },
-      { x: 0, y: 0, width: 30, height: 20, right: 30, bottom: 20 },
-    );
+    // Given
+    const bounds = { width: 30, height: 20 };
+    // When
+    const box = core.paddedBox(bounds, {
+      x: 0,
+      y: 0,
+      width: 30,
+      height: 20,
+      right: 30,
+      bottom: 20,
+    });
+    // Then
+    assert.equal(box.w, 30);
     assert.deepEqual({ ...box }, { x: 0, y: 0, w: 30, h: 20 });
   });
   it('Given frozen history, when two detections compete, then only one extends the original track', () => {
+    // Given
     const box = { x: 0, y: 0, w: 40, h: 40, score: 1 };
     const previous = core.trackFrame([], [box], 0);
     Object.freeze(previous[0].keys);
     Object.freeze(previous[0]);
     Object.freeze(previous);
+    // When
     const next = core.trackFrame(
       previous,
       [
@@ -35,28 +51,108 @@ describe('Functional core', () => {
       ],
       0.2,
     );
+    // Then
     assert.equal(previous[0].keys.length, 1);
     assert.equal(next.length, 2);
     assert.equal(next[0].keys[1].x, 3);
     assert.equal(next[1].keys[0].x, 8);
   });
   it('Given overlapping video proposals, when deduplicating, then the stronger box wins without changing the input', () => {
+    // Given
     const box = { x: 15, y: 15, width: 20, height: 20, right: 35, bottom: 35 };
     const proposals = Object.freeze([
       { ...box, score: 0.6 },
       { ...box, score: 0.95 },
     ]);
+    // When
     const result = core.videoMasks({ width: 50, height: 50 }, proposals);
+    // Then
     assert.equal(result.length, 1);
     assert.equal(result[0].score, 0.95);
     assert.equal(proposals[0].score, 0.6);
   });
-  it('Given a confirmed review, when editing or processing, then export stays blocked', () => {
-    const valid = { reviewed: true, ready: true, busy: false, editing: false };
-    assert.equal(core.canExportVideo(valid), true);
-    for (const key of Object.keys(valid)) {
-      assert.equal(core.canExportVideo({ ...valid, [key]: !valid[key] }), false);
-      assert.equal(core.canExportVideo({ ...valid, [key]: undefined }), false);
-    }
+  const valid = { reviewed: true, ready: true, busy: false, editing: false, masked: true };
+  it('Given a reviewed and masked file, when ready and idle, then allow export', () => {
+    // Given
+    const state = Object.freeze({ ...valid });
+    // When
+    const allowed = core.canExportMedia(state);
+    // Then
+    assert.equal(allowed, true);
+  });
+  it('Given unsafe or missing inputs, when checking each export condition, then deny every incomplete request', () => {
+    // Given
+    const states = Object.keys(valid).flatMap((key) => [
+      { ...valid, [key]: !valid[key] },
+      { ...valid, [key]: undefined },
+    ]);
+    // When
+    const decisions = states.map(core.canExportMedia);
+    // Then
+    assert.deepEqual(decisions, Array(states.length).fill(false));
+  });
+  it('Given an unreviewed photo or video, when all other conditions pass, then require confirmation', () => {
+    // Given
+    const state = { ...valid, reviewed: false };
+    // When
+    const allowed = core.canExportMedia(state);
+    // Then
+    assert.equal(allowed, false);
+  });
+  it('Given no active masks, when a reviewer confirms, then deny an unprotected download', () => {
+    // Given
+    const state = { ...valid, masked: false };
+    // When
+    const allowed = core.canExportMedia(state);
+    // Then
+    assert.equal(allowed, false);
+  });
+  it('Given crossing detections, when the boxes change order, then keep two separate regions', () => {
+    // Given
+    const box = { x: 0, y: 0, w: 40, h: 40, score: 1 };
+    const tracks = core.trackFrame([], [box, { ...box, x: 40 }], 0);
+    // When
+    const next = core.trackFrame(
+      tracks,
+      [
+        { ...box, x: 23 },
+        { ...box, x: 17 },
+      ],
+      1 / 6,
+    );
+    // Then
+    assert.equal(next.length, 2);
+    assert.equal(next[0].keys[1].x, 17);
+    assert.equal(next[1].keys[1].x, 23);
+  });
+  it('Given a short occlusion, when rendering a missed sample, then interpolate between detections', () => {
+    // Given
+    const box = { x: 8, y: 4, w: 40, h: 40, score: 1 };
+    const first = core.trackFrame([], [box], 0);
+    const tracks = core.trackFrame(first, [{ ...box, x: 28 }], 2 / 6);
+    // When
+    const regions = core.boxesAt(tracks, 1 / 6);
+    // Then
+    assert.equal(regions.length, 1);
+    assert.equal(regions[0].x, 18);
+  });
+  it('Given a long absence, when a similar face appears, then do not carry forward a reveal', () => {
+    // Given
+    const box = { x: 10, y: 3, w: 40, h: 40, score: 1 };
+    const tracks = core.trackFrame([], [box], 0);
+    tracks[0].visible = true;
+    // When
+    const next = core.trackFrame(tracks, [box], 1);
+    // Then
+    assert.equal(next.length, 2);
+    assert.equal(next[1].visible, undefined);
+  });
+  it('Given only uncertain detections, when filtering a track, then it needs manual correction', () => {
+    // Given
+    const track = { keys: [{ score: 0.69 }, { score: 0.5 }] };
+    // When
+    const confirmed = core.confirmedTrack(track);
+    // Then
+    assert.equal(confirmed, false);
   });
 });

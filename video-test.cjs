@@ -1,16 +1,19 @@
-const {chromium}=require('playwright');
+const port=Number(process.env.MASK_PORT || 8174);
+if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid local port');
+const url='http://127.0.0.1:'+port+'/';
+const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome'});
  try {
  const p=await browser.newPage();
- p.setDefaultTimeout(10000);
+ p.setDefaultTimeout(45000);
  const errors=[];
  p.on('pageerror',error=>errors.push(error.message));
  p.on('console',m=>{if(m.type()==='error')console.log(m.text())});
  const external=[];
- p.on('request',r=>{if(!/^(blob:|http:\/\/127\.0\.0\.1:8174\/)/.test(r.url()))external.push(r.url())});
- await p.goto('http://127.0.0.1:8174/');
+ p.on('request',r=>{if(!r.url().startsWith(url) && !r.url().startsWith('blob:'))external.push(r.url())});
+ await p.goto(url);
  const regression=await p.evaluate(()=>{
    let tracks=[];
    for (const [i,score] of [.61,.92,.64].entries()) {
@@ -54,13 +57,22 @@ const assert=require('node:assert/strict');
  console.log(await p.evaluate(()=>clip.tracks.map(t=>[t.keys.length,t.keys[0].x,t.keys.at(-1).x])));
  assert.ok(await p.evaluate(()=>clip.tracks.some(track=>track.keys.length>=10 &&
    Math.abs(track.keys[0].x-track.keys.at(-1).x)>80)));
+ assert.equal(await p.evaluate(()=>clip.tracks.length),1);
+ await p.focus('#keyboard summary');
+ await p.keyboard.press('Enter');
+ await p.focus('#toggleMask');
+ await p.keyboard.press('Enter');
+ assert.ok(await p.isDisabled('#reviewed'));
+ await p.click('#undo');
+ await p.locator('#keyboard summary').click();
+ await p.check('#reviewed');
  const canvas=p.locator('canvas');
  const {x,y,width,height}=await canvas.boundingBox();
  const hit=await p.evaluate(()=>({x:masks[0].x+masks[0].w/2,y:masks[0].y+masks[0].h/2}));
  await p.mouse.click(x+hit.x*width/480,y+hit.y*height/480);
  assert.equal(await p.evaluate(()=>clip.tracks[0].visible),true);
  assert.ok(await p.isDisabled('#save'));
- await p.check('#reviewed');
+ assert.ok(await p.isDisabled('#reviewed'));
  await p.click('#undo');
  assert.ok(await p.isDisabled('#save'));
  await p.click('#play');
@@ -71,6 +83,8 @@ const assert=require('node:assert/strict');
    await p.waitForFunction(()=>!clip.video.seeking && !get('frame').inert);
  }
  async function drag(left) {
+   await canvas.scrollIntoViewIfNeeded();
+   const {x,y}=await canvas.boundingBox();
    await p.mouse.move(x+left,y+10);
    await p.mouse.down();
    await p.mouse.move(x+left+65,y+80);
@@ -110,10 +124,16 @@ const assert=require('node:assert/strict');
    const c=document.createElement('canvas');
    c.width=c.height=480;
    const g=c.getContext('2d');
-   let frames=0,maxError=0,minChange=Infinity;
+   let frames=0,maxError=0,minChange=Infinity,covered=0,lastCovered=false;
+   // Independent oracle from the synthetic actor, not the detector output.
+   // Count a frame only if the automatic mask covers the central face area.
    for await(const f of decoded.canvases()) {
      const raw=(await originals.getCanvas(f.timestamp+.002)).canvas;
      const regions=boxesAt(clip.tracks,f.timestamp);
+     const center=148+6*frames;
+     lastCovered=regions.filter(b=>!b.track.name).length===1 && regions.some(b=>!b.visible && !b.track.name &&
+       b.x<=center-48 && b.x+b.w>=center+48 && b.y<=165 && b.y+b.h>=265);
+     if(lastCovered)covered++;
      const box=regions[0];
      const read=context=>context.getImageData(box.x,box.y,box.w,box.h).data;
      g.drawImage(raw,0,0);
@@ -127,10 +147,12 @@ const assert=require('node:assert/strict');
      minChange=Math.min(minChange,error(before));
      frames++;
    }
-   return {frames,maxError,minChange,silent:!(await output.getPrimaryAudioTrack())};
+   return {frames,covered,lastCovered,maxError,minChange,silent:!(await output.getPrimaryAudioTrack())};
  },bytes);
  console.log(stats);
  assert.equal(stats.frames,30);
+ assert.equal(stats.covered,30);
+ assert.ok(stats.lastCovered);
  assert.ok(stats.silent && stats.maxError<10 && stats.minChange>5);
  await p.check('#reviewed');
  await p.check('#audio');
@@ -150,6 +172,19 @@ const assert=require('node:assert/strict');
  assert.ok(!await p.isChecked('#reviewed'));
  assert.ok(!await p.isChecked('#audio'));
  assert.ok(await p.isDisabled('#save'));
+ // Check the independent photo detector on the first synthetic frame as well.
+ const still=await p.evaluate(async()=> (await clip.sink.getCanvas(0)).canvas.toDataURL().split(',')[1]);
+ await p.check('#reviewed');
+ await p.setInputFiles('#file',{name:'actor.png',mimeType:'image/png',buffer:Buffer.from(still,'base64')});
+ await p.waitForSelector('#editor:not([hidden]) #photoHelp:not([hidden])');
+ assert.ok(await p.isDisabled('#save'));
+ assert.ok(!await p.isChecked('#reviewed'));
+ const photoRegions=await p.evaluate(()=>masks);
+ assert.equal(photoRegions.length,1);
+ const region=photoRegions[0];
+ assert.ok(!region.visible && region.x<=100 && region.x+region.w>=196 &&
+   region.y<=165 && region.y+region.h>=265);
+ console.log('Photo detector: one synthetic target covered, no extra boxes');
  assert.deepEqual(errors,[]);
  assert.deepEqual(external,[]);
  }finally{await browser.close()}

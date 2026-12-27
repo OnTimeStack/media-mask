@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 
-describe('RC10 negative controls', () => {
+describe('RC13 negative controls', () => {
   let copy;
   before(() => {
     copy = fs.mkdtempSync(join(tmpdir(), 'mask-check-'));
@@ -19,6 +19,12 @@ describe('RC10 negative controls', () => {
       'test.cjs',
       'video-test.cjs',
       'manifest.json',
+      'package.json',
+      'package-lock.json',
+      'AGENTS.md',
+      'RULES.md',
+      'CLAUDE.md',
+      'GEMINI.md',
     ]) {
       fs.cpSync(path, join(copy, path), { recursive: true });
     }
@@ -27,7 +33,7 @@ describe('RC10 negative controls', () => {
     if (copy) fs.rmSync(copy, { recursive: true, force: true });
   });
 
-  function probe(command, file, change, expected) {
+  function probe(command, file, change) {
     const path = join(copy, file);
     const original = fs.readFileSync(path, 'utf8');
     try {
@@ -43,42 +49,44 @@ describe('RC10 negative controls', () => {
       assert.equal(run.status, 1, run.stdout);
       const report = JSON.parse(run.stdout);
       assert.equal(report.verdict, 'fail');
-      assert.ok(report.findings.some(expected), run.stdout);
+      return report.findings;
     } finally {
       fs.writeFileSync(path, original);
     }
   }
 
   it('Given a pure module, when it reads the DOM, then the architecture check rejects it', () => {
-    probe(
-      'architecture',
-      'public/masks.js',
-      (text) => text + '\nfunction element(){return document.body}\n',
-      (f) => f.path === 'public/masks.js',
-    );
+    // Given
+    const change = (text) => text + '\nfunction element(){return document.body}\n';
+    // When
+    const findings = probe('architecture', 'public/masks.js', change);
+    // Then
+    assert.ok(findings.some((f) => f.path === 'public/masks.js'));
   });
   it('Given a shared view, when it calls the video controller, then the original cycle is rejected', () => {
-    probe(
-      'architecture',
-      'public/view.js',
-      (text) => text + '\nfunction refreshVideo(){ updateControls(); }\n',
-      (f) => f.rule === 'new-cycle',
-    );
+    // Given
+    const change = (text) => text + '\nfunction refreshVideo(){ updateControls(); }\n';
+    // When
+    const findings = probe('architecture', 'public/view.js', change);
+    // Then
+    assert.ok(findings.some((f) => f.rule === 'new-cycle'));
   });
   it('Given the video suite, when its command disappears, then the guide fails', () => {
-    probe(
-      'documentation',
-      'README.md',
-      (text) => text.replace(/^node video-test\.cjs .*$/m, ''),
-      (f) => f.rule === 'missing-test-instructions' && f.path === 'video-test.cjs',
+    // Given
+    const change = (text) => text.replace(/^node video-test\.cjs .*$/m, '');
+    // When
+    const findings = probe('documentation', 'README.md', change);
+    // Then
+    assert.ok(
+      findings.some((f) => f.rule === 'missing-test-instructions' && f.path === 'video-test.cjs'),
     );
   });
   it('Given browser checks, when the manual section is lost, then the plan fails', () => {
-    probe(
-      'documentation',
-      'PLAN.md',
-      (text) => text.replace('## Browser checks', '## Extra checks'),
-      (f) => f.rule === 'separate-browser-checks',
-    );
+    // Given
+    const change = (text) => text.replace('## Browser checks', '## Extra checks');
+    // When
+    const findings = probe('documentation', 'PLAN.md', change);
+    // Then
+    assert.ok(findings.some((f) => f.rule === 'separate-browser-checks'));
   });
 });

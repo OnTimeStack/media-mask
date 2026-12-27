@@ -185,6 +185,65 @@ const assert=require('node:assert/strict');
  assert.ok(!region.visible && region.x<=100 && region.x+region.w>=196 &&
    region.y<=165 && region.y+region.h>=265);
  console.log('Photo detector: one synthetic target covered, no extra boxes');
+ // Reject oversized inputs before decoding, then recover on the next load.
+ await p.evaluate(()=>load({type:'video/mp4',size:100*1024*1024+1}));
+ assert.match(await p.textContent('#status'),/Clip too large/);
+ assert.ok(await p.isDisabled('#save'));
+ assert.ok(await p.isEnabled('#choose'));
+ // Only frame 1 contains a target. The original six-sample scan missed it.
+ await p.setInputFiles('#file',process.argv[4]);
+ await p.waitForSelector('#editor:not([hidden]) #timeline:not([hidden])');
+ const shortTarget=await p.evaluate(()=>boxesAt(clip.tracks,clip.frames[1]).some(b=>
+   !b.visible && b.x<=106 && b.x+b.w>=202 && b.y<=165 && b.y+b.h>=265));
+ assert.equal(shortTarget,true,'A brief face must be covered even between old scan times');
+ const shortPath=process.argv[3]+'.brief.webm';
+ await download(shortPath);
+ const brief=await p.evaluate(async data=>{
+   const mb=await import('./vendor/mediabunny.min.mjs');
+   const output=new mb.Input({formats:mb.ALL_FORMATS,source:new mb.BufferSource(Uint8Array.fromBase64(data))});
+   try {
+     const frame=await new mb.CanvasSink(await output.getPrimaryVideoTrack()).getCanvas(.07);
+     const original=await clip.sink.getCanvas(.07);
+     const region=c=>c.getContext('2d').getImageData(106,165,96,100).data;
+     const before=region(original.canvas), after=region(frame.canvas);
+     const {detectVideo}=await import('./video-detector.js');
+     return {original:(await detectVideo(original.canvas)).length,
+       output:(await detectVideo(frame.canvas)).length,
+       change:before.reduce((sum,v,i)=>sum+Math.abs(v-after[i]),0)/before.length};
+   } finally {output.dispose()}
+ },require('node:fs').readFileSync(shortPath).toString('base64'));
+ assert.ok(brief.original>0 && brief.output===0 && brief.change>5);
+ console.log('Brief appearance masked in the exported frame',brief);
+ // Replay an interrupted match in the actual UI without permitting a whole-track reveal.
+ const restricted=await p.evaluate(()=>{
+   const [t0,t1,t2]=clip.frames;
+   const key=clip.tracks[0].keys[0];
+   const track={begin:t0,end:1,restricted:true,keys:[t0,t1,t2].map(t=>({...key,t}))};
+   clip.tracks=[track];
+   clip.displayTime=t1;
+   preview(clip);
+   get('reviewed').checked=true;
+   toggleTrack(track);
+   const visibility=[t0,t1,t2].map(t=>Boolean(boxesAt(clip.tracks,t)[0].visible));
+   const revoked=!get('reviewed').checked;
+   hideTracks();
+   const hidden=!boxesAt(clip.tracks,t1)[0].visible;
+   undoVideo();
+   return {visibility,revoked,hidden,restored:boxesAt(clip.tracks,t1)[0].visible};
+ });
+ assert.deepEqual(restricted,{visibility:[false,true,false],revoked:true,hidden:true,restored:true});
+ // Extra, missing or re-ordered decoded frames must not complete a scan.
+ const rejected=await p.evaluate(async()=>{
+   class Packets {async *packets(){yield {timestamp:0};yield {timestamp:1/30}}}
+   const attempts=[];
+   for (const times of [[0],[0,0],[0,1/30,2/30]]) {
+     const state={tracks:[],sink:{async *canvases(){for(const timestamp of times) yield {timestamp}}}};
+     try {await scanFrames(state,null,{EncodedPacketSink:Packets},async()=>[])}
+     catch {attempts.push(!state.scanned)}
+   }
+   return attempts;
+ });
+ assert.deepEqual(rejected,[true,true,true]);
  assert.deepEqual(errors,[]);
  assert.deepEqual(external,[]);
  }finally{await browser.close()}

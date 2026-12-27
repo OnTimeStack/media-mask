@@ -54,7 +54,7 @@ function render() {
   const selection = list.selectedIndex;
   const labels = masks.map(
     (mask, index) =>
-      (mask.track?.name || 'Region ' + (index + 1)) + (mask.visible ? ' · revealed' : ' · hidden'),
+      (mask.track?.name || 'Region ' + (index + 1)) + (mask.track?.restricted ? ' · single frame' : '') + (mask.visible ? ' · revealed' : ' · hidden'),
   );
   if (list.length !== labels.length || labels.some((label, i) => list.options[i].text !== label)) {
     list.replaceChildren(...labels.map((label) => new Option(label)));

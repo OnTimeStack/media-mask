@@ -109,7 +109,11 @@ async function check() {
       encoder.result,
       pipeline(frames.child.stdout, encoder.child.stdin),
     ]);
-    await run(process.execPath, ['video-test.cjs', sample, join(dir, 'masked.webm')], { env })
+    const brief = join(dir, 'brief.mp4');
+    await run('ffmpeg', ['-loglevel', 'error', '-i', sample, '-vf',
+      "drawbox=x=0:y=0:w=iw:h=ih:color=gray:t=fill:enable='not(eq(n,1))'",
+      '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', brief]).result;
+    await run(process.execPath, ['video-test.cjs', sample, join(dir, 'masked.webm'), brief], { env })
       .result;
     for (const folder of [site, 'public']) {
       if (JSON.stringify([...inventory(folder)]) !== JSON.stringify([...files]))

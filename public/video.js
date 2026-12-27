@@ -1,6 +1,11 @@
 'use strict';
-let clip;
+let clip, downloadUrl;
+function releaseDownload() {
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl=null;
+}
 function closeVideo() {
+  releaseDownload();
   if (clip) {
     clip.video.pause();
     URL.revokeObjectURL(clip.url);
@@ -30,7 +35,7 @@ function busy(active) {
 
 function exportState() {
   const ready = clip
-    ? Number.isFinite(clip.displayTime) && !clip.video.seeking && !get('frame').inert
+    ? clip.scanned===true && Number.isFinite(clip.displayTime) && !clip.video.seeking && !get('frame').inert
     : !!photo;
   return {
     ready: ready && !get('editor').hidden,
@@ -38,7 +43,7 @@ function exportState() {
     editing: !!start || !!clip?.moving,
     reviewed: get('reviewed').checked,
     masked: clip
-      ? clip.tracks.some(track => !track.visible && track.end > Math.max(0, track.begin))
+      ? clip.tracks.some(hasHiddenTarget)
       : masks.some(mask => !mask.visible),
   };
 }
@@ -62,6 +67,56 @@ function invalidateReview() {
 
 get('reviewed').onchange=updateExport;
 
+function clipLimit() {
+  throw new RangeError('Clip exceeds the local processing budget');
+}
+
+// Use the same presentation timestamps for scanning, review and encoding.
+async function scanFrames(state, source, mb, detectVideo) {
+  state.frames=[];
+  const packets=new mb.EncodedPacketSink(source);
+  for await (const packet of packets.packets(undefined,undefined,{metadataOnly:true})) {
+    if (state.cancelled) throw Error();
+    if (state.frames.length>=1800) clipLimit();
+    state.frames.push(packet.timestamp);
+  }
+  state.frames.sort((a,b)=>a-b);
+  if (!state.frames.length) throw Error('No video frames');
+  const probe=document.createElement('canvas');
+  probe.width=probe.height=8;
+  const context=probe.getContext('2d',{willReadFrequently:true});
+  let index=0, regions=0;
+  for await (const sample of state.sink.canvases()) {
+    if (state.cancelled) throw Error();
+    const t=sample.timestamp;
+    if (!Number.isFinite(t) || t<0 || t>60 || !(Math.abs(t-state.frames[index])<0.000002) ||
+        (index && t<=state.frames[index-1])) throw Error('Incomplete video timeline');
+    message('Scanning frame '+(index+1)+' of '+state.frames.length);
+    const proposals=await detectVideo(sample.canvas);
+    if (state.cancelled) throw Error();
+    if (proposals.length>512) clipLimit();
+    const detections=videoMasks(sample.canvas,proposals);
+    regions+=detections.length;
+    if (detections.length>64 || regions>20000) clipLimit();
+    for (const box of detections) {
+      context.drawImage(sample.canvas,box.x,box.y,box.w,box.h,0,0,8,8);
+      const pixels=context.getImageData(0,0,8,8).data;
+      let sum=0;
+      for (let i=0;i<pixels.length;i+=4) sum+=pixels[i]+pixels[i+1]+pixels[i+2];
+      box.tone=sum/192;
+      box.frame=index;
+    }
+    state.tracks=trackFrame(state.tracks,detections,t);
+    if (state.tracks.length>1000) clipLimit();
+    state.frames[index++]=t;
+  }
+  if (state.cancelled || index!==state.frames.length) throw Error('Incomplete scan');
+  for (const track of state.tracks) {
+    if (!confirmedTrack(track)) track.restricted=true;
+  }
+  state.scanned=true;
+}
+
 async function openVideo(file) {
   const video=document.createElement('video');
   video.playsInline=true;
@@ -80,6 +135,7 @@ async function openVideo(file) {
     state.stop?.();
   };
   try {
+    if (file.size>100*1024*1024) clipLimit();
     const mb=await import('./vendor/mediabunny.min.mjs');
     if (state.cancelled) throw Error();
     await new Promise((resolve,reject)=>{
@@ -91,7 +147,8 @@ async function openVideo(file) {
     });
     state.stop=null;
     const duration=video.duration;
-    if (!Number.isFinite(duration) || duration<=0) throw Error();
+    if (!videoWithinBudget({bytes:file.size,duration,width:video.videoWidth,
+        height:video.videoHeight,frames:1})) clipLimit();
     canvas.width=video.videoWidth;
     canvas.height=video.videoHeight;
     photo=document.createElement('canvas');
@@ -104,32 +161,13 @@ async function openVideo(file) {
     get('audio').checked=false;
     get('audio').disabled=!audio;
     const {detectVideo}=await import('./video-detector.js');
-    const sink=state.sink=new mb.CanvasSink(source,{poolSize:2,width:canvas.width,height:canvas.height,fit:'fill'});
-    const times=Array.from({length:Math.ceil(duration/interval)},(_,i)=>i*interval);
-    let index=0;
-    for await (const sample of sink.canvasesAtTimestamps(times)) {
-      if (state.cancelled) throw Error();
-      message('Scanning video · '+Math.floor(index/times.length*100)+'%');
-      const t=times[index++];
-      if (!sample) continue;
-      const proposals=await detectVideo(sample.canvas);
-      state.tracks=trackFrame(state.tracks,videoMasks(sample.canvas,proposals),t);
-    }
-    if (state.cancelled) throw Error();
-    state.tracks=state.tracks.filter(confirmedTrack);
+    state.sink=new mb.CanvasSink(source,{poolSize:2,width:canvas.width,height:canvas.height,fit:'fill'});
+    await scanFrames(state,source,mb,detectVideo);
     get('time').max=duration;
-    state.frames=[];
-    const packets=new mb.EncodedPacketSink(source);
-    for await (const packet of packets.packets(undefined,undefined,{metadataOnly:true})) {
-      if (state.cancelled) throw Error();
-      state.frames.push(packet.timestamp);
-    }
-    state.frames.sort((a,b)=>a-b);
-    if (!state.frames.length) throw Error('No video frames');
     get('timeline').hidden=false;
     get('photoHelp').hidden=true;
     get('save').textContent='Export WebM';
-    get('reviewText').textContent='I reviewed the entire clip, masks and audio choice for this export.';
+    get('reviewText').textContent='I reviewed the entire clip, including brief appearances, masks and audio.';
     state.revision=0;
     await decodePosition(state);
     if (state.cancelled) throw Error();
@@ -160,13 +198,16 @@ async function openVideo(file) {
     get('play').textContent='Play';
     refreshTracks();
     preview(state);
-    message(state.tracks.length ? 'Review the entire clip. Masks can drift or switch people.' :
+    message(state.tracks.some(track=>track.restricted) ?
+      'Uncertain tracks start hidden. You can reveal only one frame at a time on each uncertain track.' :
+      state.tracks.length ? 'Review the entire clip. Masks can drift or switch people.' :
       'No faces detected. Drag to add manual masks.');
   } catch (error) {
-    if (!state.cancelled) console.error(error);
+    if (!state.cancelled && !(error instanceof RangeError)) console.error(error);
     closeVideo();
     get('welcome').hidden=false;
-    message(state.cancelled?'':'Video analysis failed. Try an H.264 MP4 or WebM in Chrome.');
+    message(state.cancelled?'':error instanceof RangeError?
+      'Clip too large. Try a shorter or lower-resolution clip with fewer faces.':'Video analysis failed. Try an H.264 MP4 or WebM in Chrome.');
   } finally {
     busy(false);
   }
@@ -245,7 +286,7 @@ function selected() { return clip.tracks.find(track=>track.name===get('track').v
 function updateControls() {
   updateExport();
   get('undo').disabled=!clip.undo.length;
-  get('reset').disabled=!clip.tracks.some(track=>track.visible);
+  get('reset').disabled=!clip.tracks.some(track=>track.visible || track.revealedAt!==undefined);
   const track=selected(), t=frameTime(clip);
   get('move').disabled=!track || t<track.begin || t>=track.end;
   get('end').disabled=get('move').disabled || t===track?.begin;
@@ -271,7 +312,8 @@ get('move').onclick=()=>{
 function editTracks(change) {
   invalidateReview();
   clip.video.pause();
-  clip.undo.push(structuredClone(clip.tracks));
+  // Geometry is immutable after scanning. Manual edits replace the key array.
+  clip.undo.push(clip.tracks.map(track=>({...track})));
   if (clip.undo.length>25) clip.undo.shift();
   const name=change();
   refreshTracks(name);
@@ -286,14 +328,28 @@ function undoVideo() {
   preview(clip);
 }
 function toggleTrack(track) {
+  if (track.restricted) {
+    const time=frameTime(clip);
+    if (!track.keys.some(key=>key.t===time)) {
+      message('This mask bridges a detection gap and must stay hidden.');
+      return;
+    }
+    editTracks(()=>{track.revealedAt=track.revealedAt===time ? undefined : time});
+    message('Uncertain match. Visibility changes apply to this frame only.');
+    return;
+  }
   editTracks(()=>{track.visible=!track.visible;return track.name});
 }
 function hideTracks() {
-  editTracks(()=>clip.tracks.forEach(track=>track.visible=false));
+  editTracks(()=>clip.tracks.forEach(track=>{track.visible=false;delete track.revealedAt}));
 }
 get('end').onclick=()=>editTracks(()=>{selected().end=frameTime(clip)});
 function drawTrack(area) {
   const t=frameTime(clip);
+  if (!(clip.moving && !get('move').disabled) && clip.tracks.length>=1000) {
+    message('Mask limit reached. Shorten the clip before adding more masks.');
+    return;
+  }
   editTracks(()=>{
     if (clip.moving && !get('move').disabled) {
       const track=selected();
@@ -312,7 +368,7 @@ function drawTrack(area) {
 async function exportVideo() {
   if (!clip || !exportAllowed()) return;
   const keep=get('audio').checked;
-  const approvedTracks=structuredClone(clip.tracks);
+  const approvedTracks=clip.tracks.map(track=>({...track}));
   invalidateReview();
   clip.video.pause();
   busy(true);
@@ -322,6 +378,7 @@ async function exportVideo() {
   try {
     const mb=await import('./vendor/mediabunny.min.mjs');
     const target=new mb.BufferTarget();
+    target.onwrite=(_,end)=>{if (end>128*1024*1024) clipLimit()};
     const output=new mb.Output({format:new mb.WebMOutputFormat(),target});
     const frame=document.createElement('canvas');
     const result=document.createElement('canvas');
@@ -335,7 +392,9 @@ async function exportVideo() {
         process(sample) {
           source.clearRect(0,0,frame.width,frame.height);
           sample.draw(source,0,0,frame.width,frame.height);
-          const regions=boxesAt(approvedTracks,sample.timestamp);
+          const time=clip.frames[processed];
+          if (!(Math.abs(time-sample.timestamp)<0.000002)) throw Error('Unreviewed frame');
+          const regions=boxesAt(approvedTracks,time);
           if (regions.some(box=>!box.visible)) maskedFrames++;
           paint(frame,regions,dest,result);
           processed++;
@@ -346,17 +405,20 @@ async function exportVideo() {
     job.onProgress=p=>message('Exporting masked video · '+Math.floor(p*100)+'%');
     await job.execute();
     if (cancelled) return;
-    if (!maskedFrames || processed !== clip.frames.length || !target.buffer) throw Error('Missing video');
+    if (!maskedFrames || processed !== clip.frames.length || !target.buffer?.byteLength || target.buffer.byteLength>128*1024*1024) throw Error('Missing video');
     const link=document.createElement('a');
-    link.href=URL.createObjectURL(new Blob([target.buffer],{type:'video/webm'}));
+    releaseDownload();
+    link.href=downloadUrl=URL.createObjectURL(new Blob([target.buffer],{type:'video/webm'}));
     link.download='masked-video.webm';
     link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    const activeUrl=downloadUrl;
+    setTimeout(()=>{if (activeUrl===downloadUrl) releaseDownload()},60000);
     message('Exported. Review the downloaded video before sharing.');
   } catch (error) {
     if (!cancelled) {
       console.error(error);
-      message('Export failed. Check codec support and available memory in Chrome.');
+      message(error instanceof RangeError ? 'Output too large. Export a shorter clip.' :
+        'Export failed. Check codec support and available memory in Chrome.');
     }
   } finally {
     if (cancelled) message('Export cancelled.');

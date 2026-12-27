@@ -1,3 +1,4 @@
+import { documentedCommands } from "./documented-commands.js";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { Marked } from "marked";
@@ -43,8 +44,13 @@ function parse(text) {
         targets: [],
         routes: [],
         scenarios: 0,
+        cases: [],
         diagram: false,
     };
+    function record(value) {
+        page.scenarios++;
+        page.cases.push(createHash("sha256").update(JSON.stringify(value)).digest("hex"));
+    }
     const refs = [];
     const anchors = new Set();
     for (const { text: h } of headers) {
@@ -71,28 +77,38 @@ function parse(text) {
                 }
             }
         }
-        if (t.type === "text" && !t.tokens)
+        if ((t.type === "text" && !t.tokens) || t.type === "codespan")
             page.prose += " " + t.text;
-        if ((t.type === "paragraph" || t.type === "list_item") &&
+        if ((t.type === "paragraph" ||
+            (t.type === "list_item" &&
+                !t.tokens?.some((child) => child.type === "paragraph"))) &&
             /\bgiven\b.+\bwhen\b.+\bthen\b/i.test(t.text))
-            page.scenarios++;
+            record(t.text.trim());
         if (t.type === "table" &&
             /^given$/i.test(t.header[0]?.text.trim()) &&
             /^when$/i.test(t.header[1]?.text.trim()) &&
             /^(then|expected)/i.test(t.header[2]?.text.trim()))
-            page.scenarios += t.rows.filter((r) => r.slice(0, 3).every((c) => c.text.trim())).length;
+            for (const row of t.rows) {
+                const test = row
+                    .slice(0, 3)
+                    .map((c) => c.text.trim());
+                if (test.length === 3 && test.every(Boolean))
+                    record(test);
+            }
     });
     return { page, refs, anchors };
 }
 export function inspectDocumentation() {
     const members = new Set();
-    const files = projectFiles((path) => !!kind(path), members);
+    const directories = new Set();
+    const files = projectFiles((path) => !!kind(path), members, directories);
+    const sources = new Map();
     const snapshot = { version: 1, files: [] };
     const pages = new Map();
     const parsed = new Map();
     const findings = [];
     let mediaInput = false, bytes = 0;
-    let scripts;
+    const scripts = new Map();
     const bundle = bundleReader();
     for (const path of files) {
         if (kind(path) === "asset") {
@@ -119,11 +135,13 @@ export function inspectDocumentation() {
                 : text)
                 .digest("hex"),
         });
+        if (/\.[cm]?[jt]s$/.test(path))
+            sources.set(path, text);
         if (path === "package.json") {
             const pkg = JSON.parse(text);
-            scripts = new Set(Object.entries(pkg.scripts ?? {})
-                .filter(([, v]) => typeof v === "string" && v.trim())
-                .map(([k]) => k));
+            for (const [k, v] of Object.entries(pkg.scripts ?? {}))
+                if (typeof v === "string" && v.trim())
+                    scripts.set(k, v.trim());
         }
         if (type === "page" && /<input\b[^>]*\btype\s*=\s*["']?file\b/i.test(text))
             mediaInput = true;
@@ -134,12 +152,6 @@ export function inspectDocumentation() {
         }
     }
     for (const [path, { refs, page }] of parsed) {
-        if (scripts && (path === "README.md" || path.startsWith("docs/")))
-            for (const command of page.code) {
-                const name = command.match(/^npm (?:run ([-\w:.]+)|(test|start))(?=\s|$)/);
-                if (name && !scripts.has((name[1] ?? name[2])))
-                    findings.push({ rule: "missing-npm-script", path });
-            }
         for (const { ref, navigation } of refs) {
             if (/^https?:\/\//i.test(ref)) {
                 const url = new URL(ref);
@@ -179,5 +191,6 @@ export function inspectDocumentation() {
                 findings.push({ rule: "missing-heading", path });
         }
     }
-    return { snapshot, pages, mediaInput, findings };
+    const commands = documentedCommands(pages, new Set([...members].filter((name) => !directories.has(name))), directories, sources, scripts, findings);
+    return { snapshot, pages, mediaInput, findings, commands };
 }

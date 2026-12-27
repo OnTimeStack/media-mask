@@ -1,18 +1,26 @@
 {
   "task": "MASK-07",
   "scope": [
+    ".github/workflows/product.yml",
+    ".github/transition/",
+    "README.md",
+    "PLAN.md",
+    "manifest.json",
+    ".github/ots-standard/",
+    ".github/GOVERNANCE.md",
     "public/tracking.js",
     "public/video.js",
     "public/view.js",
     "public/index.html",
-    "tests/browser.cjs",
     "tests/core.test.cjs",
+    "tests/verify.cjs",
     "video-test.cjs",
     "docs/architecture.md",
-    "README.md",
-    "PLAN.md",
-    "manifest.json"
+    "docs/documentation.json",
+    ".github/ots-sdlc/",
+    ".github/workflows/ots-governance.yml",
+    ".github/workflows/governance-publisher.yml"
   ],
   "architecture": "functional-core",
-  "verification": "Check frame coverage, interrupted reveals, output pixels and resource boundaries. Require the protected PR checks, main CI and exact Pages tree."
+  "verification": "Verify frame-scoped reveals in the exported WebM. Compare protected and candidate policies in separate checkouts. Require product, governance and private publisher checks before delivery."
 }

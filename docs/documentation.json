@@ -2,29 +2,54 @@
   "version": 1,
   "files": [
     {
+      "path": "AGENTS.md",
+      "kind": "document",
+      "digest": "4022419e383874e242bbc81cfcff32714d8bb725d1b9a50f5e183978e36790ce"
+    },
+    {
+      "path": "CLAUDE.md",
+      "kind": "document",
+      "digest": "c25817fe20d468d677eaf9a5dff18bd66dc84fede597e98747b3c9cf8d81631d"
+    },
+    {
+      "path": "GEMINI.md",
+      "kind": "document",
+      "digest": "c25817fe20d468d677eaf9a5dff18bd66dc84fede597e98747b3c9cf8d81631d"
+    },
+    {
       "path": "PLAN.md",
       "kind": "document",
-      "digest": "3048ddc82eb0007c9d89896f5504d6e861ab4e0771a6495d980d679576fd653c"
+      "digest": "75f523085ed571d3fbeb2041d912fc81fd389094d71285e8db5e5c0973f73981"
     },
     {
       "path": "README.md",
       "kind": "document",
-      "digest": "fb1b789fa8a44d3d7c10c00cd97a3b7373b0807284840b2dee92acc2ecd609ce"
+      "digest": "749c33c8a544455a7171e9780641b3ad4dff2bad200adac413a7876236c0bc5a"
+    },
+    {
+      "path": "RULES.md",
+      "kind": "document",
+      "digest": "7c77ad0dbddb28c64ef7e34ae4e5fbe845785ebff8a5dc19e604346f9a2a8184"
     },
     {
       "path": "docs/architecture.md",
       "kind": "document",
-      "digest": "b70ccef27dbe91047726db53a84c2ae9c25d6a6c9ee061334ec49eac53fca29d"
+      "digest": "b0cecb52d3b2703ab9f167f73de16a06b0ea9ba97e15865726954ae259a68196"
+    },
+    {
+      "path": "package.json",
+      "kind": "manifest",
+      "digest": "ebf438f99ba6212eda4995ad3f35f2aa51e7cec12f6f5c3a85e2e0680b2f5936"
     },
     {
       "path": "public/editor.js",
       "kind": "source",
-      "digest": "9f474d2fcd8e6d366571d12ed381f4be899913a1d41e1d31eed2a01bf92c94e4"
+      "digest": "230844d41880490222918873c8454403b8b1ad795341b33d85f7c8938196f1f6"
     },
     {
       "path": "public/index.html",
       "kind": "page",
-      "digest": "8dfd106942cfac1363831deb5bddcd7b42ac9fdad7bfe8a19241f1cfdf91e68c"
+      "digest": "c741e9e55102ffab8fa7f25d15c57e482f2d113000461a75bd834bc2277f29cd"
     },
     {
       "path": "public/masks.js",
@@ -39,17 +64,17 @@
     {
       "path": "public/review.js",
       "kind": "source",
-      "digest": "b2763d3872ac93ecda4640ca736ae02b936b46a881d228b939524c736bc9ce3b"
+      "digest": "c1b76c82cd212751e21f52b726d741196340e9c2de1a15de969e5f512c82a092"
     },
     {
       "path": "public/style.css",
       "kind": "source",
-      "digest": "c2e3bce41e3e3ad7dd27025aafccb6847e23576d013cf1904d3507cd7488d431"
+      "digest": "fca4258a874efa4c0474c7a5f73fafce5681e7c8ce2f80a913980c9ffae15367"
     },
     {
       "path": "public/tracking.js",
       "kind": "source",
-      "digest": "f4479cc926162ebdcf63dc83d1844981f1451b1eb2878f1411e67bca474ace77"
+      "digest": "627bf2e86db469138c53e4e958cc65180129a3be159e43a33d598c6ac30386ed"
     },
     {
       "path": "public/vendor/LICENSE",
@@ -124,42 +149,47 @@
     {
       "path": "public/video.js",
       "kind": "source",
-      "digest": "d46acccc7f27c48669e624c5d7ca7f4a1080ecd548de627e3f78a0d8b4e0a24a"
+      "digest": "8ec9f705e1e88c12c40806193b3bc4538ad6b395f16761b1dfaa451dc08ce4a0"
     },
     {
       "path": "public/view.js",
       "kind": "source",
-      "digest": "be4b319c32fbf6362bc6dc9d3ea3ecf7084696550847c9dae4a9f10bb7a84dcc"
+      "digest": "a8cc1485ac4b9548c025a3d893e9926b90e6887a3326b427a5d5f020c5924d9c"
     },
     {
       "path": "test.cjs",
       "kind": "test",
-      "digest": "7a7d566da1a670fdb0da9bef499c7b4cafbff5100490ad5a97a5205d370385f3"
+      "digest": "bce838ff55f81f141e263761e8d4fa88e7cd0aa5908442237fb99b2ebee6f9a5"
+    },
+    {
+      "path": "tests/browser.cjs",
+      "kind": "test",
+      "digest": "bab72d68e99b1cf966e54496a3e05348cbb1d5e7f4f93ce744f0e3538af45b40"
     },
     {
       "path": "tests/core.test.cjs",
       "kind": "test",
-      "digest": "b5c6357c7a7d848afc180fc307b32e1610ab6ad3fdfe6ca42e8659c572bc0283"
+      "digest": "97db929b47bf847437fb7180d33837e853153886ef6bb58ab01f282fbe91dd26"
     },
     {
       "path": "tests/fixture.cjs",
       "kind": "test",
-      "digest": "e8c9c9f54e126823672bf976c18a2ec84ea49000dc457daf5056b99e1aec7ed8"
+      "digest": "2e8fb5a84bffde3b082a74ceec7299dd885ece4dcb6a5546b197c30cdd471187"
     },
     {
       "path": "tests/governance.test.cjs",
       "kind": "test",
-      "digest": "f65ccec3cfa6b2078c8d80efe2bcb6f6429bb59d91325fd77533aaa702e988e9"
+      "digest": "b19e22df36906a68ac1397c3c50f9b29e4928f0b06c1e424fb3f03b12aeb25e8"
     },
     {
       "path": "tests/verify.cjs",
       "kind": "test",
-      "digest": "4dce342d9a35bf7538a2c71fae01679e854ac5407e8eeada67cad8b28d2cab31"
+      "digest": "3c81d3ba871a475903dd9e9f4e56bbd3807ace7c2b630e59991ccab7c50c5da9"
     },
     {
       "path": "video-test.cjs",
       "kind": "test",
-      "digest": "5303d9d15a6bcab7cd4306c644a1dfa4434ec03c8502684f4e86d97f01c0b1fe"
+      "digest": "fe4e36e4298c11479577a8bccfba1e0f6b4e673b3f32d62a7e250c25cea3240c"
     }
   ]
 }

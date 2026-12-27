@@ -62,7 +62,8 @@ const assert=require('node:assert/strict');
  await p.keyboard.press('Enter');
  await p.focus('#toggleMask');
  await p.keyboard.press('Enter');
- assert.ok(await p.isDisabled('#reviewed'));
+ assert.ok(!await p.isChecked('#reviewed'));
+ assert.ok(await p.isEnabled('#reviewed'));
  await p.click('#undo');
  await p.locator('#keyboard summary').click();
  await p.check('#reviewed');
@@ -70,9 +71,37 @@ const assert=require('node:assert/strict');
  const {x,y,width,height}=await canvas.boundingBox();
  const hit=await p.evaluate(()=>({x:masks[0].x+masks[0].w/2,y:masks[0].y+masks[0].h/2}));
  await p.mouse.click(x+hit.x*width/480,y+hit.y*height/480);
- assert.equal(await p.evaluate(()=>clip.tracks[0].visible),true);
+ assert.deepEqual(await p.evaluate(()=>clip.frames.map(t=>boxesAt(clip.tracks,t)[0].visible)),
+   [true,...Array(29).fill(false)]);
  assert.ok(await p.isDisabled('#save'));
- assert.ok(await p.isDisabled('#reviewed'));
+ assert.ok(!await p.isChecked('#reviewed'));
+ assert.ok(await p.isEnabled('#reviewed'));
+ // The exported pixels must follow the selection, including the last frame.
+ await checkFrame(0);
+ await p.check('#reviewed');
+ const rendered=p.waitForEvent('download');
+ await p.click('#save');
+ const revealedPath=process.argv[3]+'.selected.webm';
+ await (await rendered).saveAs(revealedPath);
+ const selected=await p.evaluate(async data=>{
+   const mb=await import('./vendor/mediabunny.min.mjs');
+   const output=new mb.Input({formats:mb.ALL_FORMATS,source:new mb.BufferSource(Uint8Array.fromBase64(data))});
+   try {
+     const sink=new mb.CanvasSink(await output.getPrimaryVideoTrack());
+     const changes=[];
+     for await (const sample of sink.canvases()) {
+       const i=changes.length;
+       const original=(await clip.sink.getCanvas(clip.frames[i]+.000001)).canvas;
+       const region=c=>c.getContext('2d').getImageData(100+6*i,165,96,100).data;
+       const before=region(original),after=region(sample.canvas);
+       changes.push(before.reduce((n,v,j)=>n+Math.abs(v-after[j]),0)/before.length);
+     }
+     return changes;
+   } finally {output.dispose()}
+ },require('node:fs').readFileSync(revealedPath).toString('base64'));
+ assert.equal(selected.length,30);
+ assert.ok(selected[0]<6 && selected.slice(1).every(error=>error>10), JSON.stringify(selected));
+ console.log('Only the selected frame was revealed in the exported WebM');
  await p.click('#undo');
  assert.ok(await p.isDisabled('#save'));
  await p.click('#play');
@@ -123,7 +152,7 @@ const assert=require('node:assert/strict');
    const originals=new mb.CanvasSink(await clip.input.getPrimaryVideoTrack());
    const c=document.createElement('canvas');
    c.width=c.height=480;
-   const g=c.getContext('2d');
+   const g=c.getContext('2d',{willReadFrequently:true});
    let frames=0,maxError=0,minChange=Infinity,covered=0,lastCovered=false;
    // Independent oracle from the synthetic actor, not the detector output.
    // Count a frame only if the automatic mask covers the central face area.
@@ -214,6 +243,38 @@ const assert=require('node:assert/strict');
  },require('node:fs').readFileSync(shortPath).toString('base64'));
  assert.ok(brief.original>0 && brief.output===0 && brief.change>5);
  console.log('Brief appearance masked in the exported frame',brief);
+ // Two different pixel patterns with the same RGB mean and geometry must
+ // never transfer a selection. Exercise scan, controller and rendering together.
+ const sameTone=await p.evaluate(async()=>{
+   const times=clip.frames.slice(0,3);
+   class Packets {async *packets(){for(const timestamp of times)yield {timestamp}}}
+   const state={sink:{async *canvases(){
+     for(const [i,timestamp] of times.entries()){
+       const canvas=document.createElement('canvas');
+       canvas.width=canvas.height=100;
+       const g=canvas.getContext('2d');
+       g.fillStyle=i?'rgb(20,100,180)':'rgb(180,100,20)';
+       g.fillRect(0,0,100,100);
+       yield {canvas,timestamp};
+     }
+   }}};
+   state.tracks=[];
+   await scanFrames(state,null,{EncodedPacketSink:Packets},async()=>[
+     {x:30,y:30,width:30,height:30,right:60,bottom:60,score:.99}
+   ]);
+   const track=state.tracks[0];
+   clip.tracks=state.tracks;
+   clip.displayTime=times[0];
+   preview(clip);
+   toggleTrack(track);
+   const visible=()=>times.map(t=>boxesAt(clip.tracks,t)[0].visible);
+   const first=visible();
+   clip.displayTime=times[2];
+   preview(clip);
+   toggleTrack(track);
+   return {first,last:visible(),tones:track.keys.map(k=>k.tone),restricted:track.restricted};
+ });
+ assert.deepEqual(sameTone,{first:[true,false,false],last:[false,false,true],tones:[100,100,100],restricted:false});
  // Replay an interrupted match in the actual UI without permitting a whole-track reveal.
  const restricted=await p.evaluate(()=>{
    const [t0,t1,t2]=clip.frames;

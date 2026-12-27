@@ -35,7 +35,7 @@ function bytes(path, limit) {
         closeSync(fd);
     }
 }
-export function projectFiles(select, members) {
+export function projectFiles(select, members, directories) {
     const paths = [];
     let total = 0;
     function walk(dir, depth) {
@@ -55,6 +55,8 @@ export function projectFiles(select, members) {
                     blocked();
                 if (e.isDirectory() || e.isFile())
                     members?.add(path);
+                if (e.isDirectory())
+                    directories?.add(path);
                 if (e.isDirectory())
                     walk(path, depth + 1);
                 else if (select(path)) {

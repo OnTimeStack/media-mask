@@ -97,3 +97,23 @@ Preserve the protected verifier, application, original tests and hosting. Run an
 - Given altered project guidance, engineering obligations, architecture or environment, when evaluating RC13 controls, then reject drift.
 - Given a clean comparison, when reporting the result, then distinguish the static and product checks from independent publisher evidence.
 - Given a failed transition, when retaining the prior policy and Pages branch, then keep both unchanged without skipping the required GitHub check.
+
+## MASK-06B Standard governance
+
+Keep the protected predecessor check and pinned RC13 comparison. Run a separate read-only Standard job against the tested commit. Require the reviewed export rule, the locked dependency inventory, local-only content policy, synthetic denial cases and a bounded export decision workload. Preserve the full browser suite and static site. Roll back the additional job through a reviewed change only.
+
+- Given the existing protected policy, when adding Standard, then its required job name, verifier and approval rules remain unchanged.
+- Given an unreviewed export, when the confirmation check is removed, then the protected workload must reject it.
+- Given a changed dependency, external script source or substituted measurement adapter, when Standard runs, then it must withhold a pass.
+
+## MASK-07 frame privacy and policy reconciliation
+
+Keep Functional Core, Imperative Shell. For automatic detections the selection on a track means one explicitly selected observed frame. A different selection on that track replaces the previous one. Manual overlays retain their user-defined interval. Never infer identity from proximity or brightness.
+
+- Given a hard cut with equal brightness and geometry, when one detection is revealed, then the next frame and the final exported frame remain masked.
+- Given an interpolated gap or a stale whole-track flag, when rendering the video, then no automatic detection inherits permission.
+- Given a reveal, reset or undo, when exporting, then require a new review and at least one hidden target.
+- Given a separately reviewed migration base, when checking the candidate, then preserve prior acceptance cases, vendor pins, the browser suite, the six required checks and the independent App.
+- Given a changed workflow or missing publisher result, when assessing delivery, then block the migration until revalidated.
+
+Run isolated regressions before browser and policy comparisons. Hold deployment until the owner's separate activation and CI evidence. Revert through a reviewed change and keep protected checks active.

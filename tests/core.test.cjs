@@ -220,3 +220,33 @@ describe('Video privacy regressions', () => {
     assert.deepEqual(allowed,[true,false,false,false,false,false]);
   });
 });
+
+describe('Frame-scoped consent', () => {
+  const key = { x: 10, y: 10, w: 40, h: 40, tone: 100, score: .96 };
+  it('Given identical geometry and brightness at a cut, when revealing one observation, then only that frame is visible', () => {
+    // Given
+    const tracks = [0, 1, 2].reduce((prior, frame) =>
+      core.trackFrame(prior, [{ ...key, frame }], frame / 30), []);
+    tracks[0].revealedAt = 1 / 30;
+    // When
+    const visibility = [0, 1, 2].map(i => Boolean(core.boxesAt(tracks, i / 30)[0].visible));
+    // Then
+    assert.deepEqual(visibility, [false, true, false]);
+  });
+  it('Given stale track-wide permission, when rendering automatic detections, then ignore it even on a confident match', () => {
+    // Given
+    const tracks = [{ visible: true, begin: 0, end: 1, keys: [{ ...key, t: 0 }] }];
+    // When
+    const rendered = core.boxesAt(tracks, 0);
+    // Then
+    assert.equal(rendered[0].visible, false);
+  });
+  it('Given a single revealed automatic observation, when evaluating export, then padding cannot satisfy the mask requirement', () => {
+    // Given
+    const track = { begin: 0, end: 1, revealedAt: 0, keys: [{ ...key, t: 0 }] };
+    // When
+    const protectedTarget = core.hasHiddenTarget(track);
+    // Then
+    assert.equal(protectedTarget, false);
+  });
+});

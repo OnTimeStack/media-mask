@@ -1,4 +1,4 @@
-name: Media Mask product
+name: Browser tests
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
@@ -31,8 +31,10 @@ jobs:
       - name: Prepare Chrome and FFmpeg
         run: |
           google-chrome --version
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Build pinned verifier outside the project
         working-directory: engine
         run: |
@@ -44,7 +46,26 @@ jobs:
           OTS_SDLC_CLI: ${{ github.workspace }}/engine/dist/cli.js
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run verify
+          set -euo pipefail
+          npm run verify | tee "$RUNNER_TEMP/media-mask-product.log"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          import { stripVTControlCharacters } from 'node:util';
+          const log = stripVTControlCharacters(readFileSync(process.env.RUNNER_TEMP + '/media-mask-product.log', 'utf8'));
+          const count = key => {
+            const rows = [...log.matchAll(new RegExp('^(?:ℹ|#) ' + key + ' ([0-9]+)$', 'gm'))];
+            assert.equal(rows.length, 1, 'Missing or duplicate ' + key + ' count');
+            return Number(rows[0][1]);
+          };
+          assert(count('tests') >= 25);
+          assert.match(log, /Only the selected frame was revealed in the exported WebM/);
+          assert.equal(count('tests'), count('pass'));
+          for (const key of ['fail', 'skipped', 'cancelled', 'todo']) assert.equal(count(key), 0);
+          assert.match(log, /Confirmed that the suite rejects a missing review check/);
+          assert.match(log, /covered: 30,\s+lastCovered: true,/);
+          assert.match(log, /^Verified site files: [1-9]\d* [a-f0-9]{64}$/m);
+          NODE
           test -z "$(git status --porcelain --untracked-files=all --ignored -- public)"
           echo "Tested static tree $(git rev-parse HEAD:public) at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
   comparison:
@@ -78,6 +99,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           OTS_PR_TITLE: ${{ github.event.pull_request.title }}
+          FROM: ${{ vars.OTS_POLICY_FROM_SHA }}
+          TO: ${{ vars.OTS_POLICY_TO_SHA }}
           OTS_AUTHOR_IDS: ${{ vars.OTS_AUTHOR_IDS }}
         run: |
           set -euo pipefail
@@ -87,16 +110,80 @@ jobs:
           [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$HEAD_COMMIT" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$BASE" HEAD
           git worktree add --detach ../base "$BASE"
-          adapter=.github/transition/compare.mjs
-          if [[ "$BASE" == f5808235dde9b23a1b41a73adadc6d8e7e6ee836 ]]; then
-            echo "07ad2aebeaff155516ea38691b1cfa81fa85502497c581de2d24749c8c190715  $adapter" | sha256sum --check
-            cp "$adapter" ../compare.mjs
-          else
-            git diff --exit-code "$BASE" HEAD -- "$adapter"
-            cp "../base/$adapter" ../compare.mjs
+          approved="$BASE"
+          if [[ "$BASE" == "$FROM" ]]; then
+            [[ "$TO" =~ ^[a-f0-9]{40}$ && "$TO" != "$GITHUB_SHA" && "$TO" != "$BASE" ]]
+            git merge-base --is-ancestor "$BASE" "$TO"
+            approved="$TO"
           fi
-          node ../compare.mjs ../engine ../base .
+          # Compare acceptance cases to the actual event base throughout cutover.
+          git diff --exit-code --no-ext-diff --quiet "$approved" HEAD -- .github/transition/ .github/ots-standard/ .github/ots-sdlc/ .github/workflows/product.yml .github/workflows/ots-governance.yml docs/documentation.json .github/controls/
+          git worktree add --detach ../reviewed "$approved"
+          node ../reviewed/.github/transition/compare.mjs ../engine ../base . ../reviewed
           case "$GITHUB_EVENT_NAME" in
             pull_request) node ../engine/scripts/delivery.mjs "$BASE" "$HEAD_COMMIT" --summary ;;
             push) node ../engine/scripts/delivery.mjs "$BASE" "$HEAD_COMMIT" --after-merge ;;
           esac
+  standard:
+    name: Export safeguards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tested commit and trusted history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Measure against the reviewed Standard baseline
+        env:
+          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          FROM: ${{ vars.OTS_POLICY_FROM_SHA }}
+          BOOTSTRAP: ${{ vars.OTS_POLICY_TO_SHA }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            PREVIOUS="$(git -C candidate rev-parse HEAD^)"
+          fi
+          [[ "$PREVIOUS" =~ ^[a-f0-9]{40}$ ]]
+          git -C candidate merge-base --is-ancestor "$PREVIOUS" HEAD
+          runner=.github/transition/standard.mjs
+          OTS_BASE_SHA="$PREVIOUS"
+          if [[ "$PREVIOUS" == "$FROM" ]]; then
+            # First activation only. The owner supplies a separate reviewed commit.
+            [[ "$BOOTSTRAP" =~ ^[a-f0-9]{40}$ && "$BOOTSTRAP" != "$GITHUB_SHA" ]]
+            git -C candidate merge-base --is-ancestor "$PREVIOUS" "$BOOTSTRAP"
+            OTS_BASE_SHA="$BOOTSTRAP"
+          fi
+          export OTS_BASE_SHA
+          git -C candidate diff --exit-code --no-ext-diff --quiet "$OTS_BASE_SHA" HEAD -- "$runner" .github/ots-standard/ .github/workflows/product.yml
+          git -C candidate worktree add --detach ../policy "$OTS_BASE_SHA"
+          test -f "policy/$runner"
+          test ! -L "policy/$runner"
+          export OTS_PRODUCT_JOB="$(printf '{"profile":"js-ts","standard":true,"sha":"%s"}' "$GITHUB_SHA")"
+          node "policy/$runner"
+  aggregate:
+    name: Product checks
+    needs: [verify, comparison, standard]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require the browser, predecessor and Standard checks
+        env:
+          PRODUCT: ${{ needs.verify.result }}
+          POLICY: ${{ needs.comparison.result }}
+          STANDARD: ${{ needs.standard.result }}
+        run: |
+          set -eu
+          test "$PRODUCT" = success
+          test "$POLICY" = success
+          test "$STANDARD" = success

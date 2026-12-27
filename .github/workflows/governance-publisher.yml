@@ -1,7 +1,11 @@
-name: Media Mask — Verify CI and publish the governance gate
+name: Governance App
 on:
   workflow_run:
-    workflows: [Media Mask product, OTS SDLC governance]
+    workflows:
+      - Media Mask product
+      - OTS SDLC governance
+      - Browser tests
+      - Project governance
     types: [in_progress, completed]
   workflow_dispatch:
     inputs:
@@ -16,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    name: Bind the latest CI attempts to the target commit
+    name: Verify CI results
     if: >-
       github.repository == 'OnTimeStack/media-mask' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -46,11 +50,22 @@ jobs:
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           trigger = event.get("workflow_run")
           number = event.get("inputs", {}).get("pr", "")
-          sources = {
+          predecessor = {
               470413721: ("product.yml", "8e2d9f93460a101ab3639f2a6bb82d1e60ba21be98a1c04ba0a5e3b98ee035d1",
                           ["Media Mask product tests", "RC13 base comparison"]),
               468766549: ("ots-governance.yml", "2fb5e482e636a4c127ee2f896c79d30dff0677675222f2d8fa0c704528cc6f2a",
                           ["OTS SDLC governance"]),
+          }
+
+          current = {
+              470413721: ("product.yml", "f379502e240c1c7adcd6d8e53e6db1e54e404f3900600cd311b16d25c2a420c0",
+                          ["Media Mask product tests", "RC13 base comparison",
+                           "Export safeguards",
+                           "Product checks"]),
+              468766549: ("ots-governance.yml", "7b1315b32257ec28b402e94308bc32bc635b24052036f0c793bfa50af2a41655",
+                          ["Architecture and documentation",
+                           "Native product tests (js-ts)", "Quality and security (js-ts)",
+                           "OTS SDLC governance"]),
           }
 
           def api(path):
@@ -63,7 +78,7 @@ jobs:
           main = api("git/ref/heads/main")["object"]["sha"]
           require(main == os.environ["GITHUB_SHA"], "Publisher revision superseded")
           if trigger:
-              require(trigger["workflow_id"] in sources, "Unexpected workflow")
+              require(trigger["workflow_id"] in current, "Unexpected workflow")
               sha = trigger["head_sha"]
               kind = trigger["event"]
           elif number:
@@ -85,6 +100,17 @@ jobs:
           else:
               require(kind == "push" and sha == main, "Stale main run")
               branch, origin = "main", event["repository"]["id"]
+
+          # Only accept an entire reviewed pair. Retire the old pair once main changes.
+          def matches(ref, pair):
+              for file, digest, _ in pair.values():
+                  source = api(f"contents/.github/workflows/{file}?ref={ref}")
+                  if hashlib.sha256(base64.b64decode(source["content"])).hexdigest() != digest:
+                      return False
+              return True
+          sources = current
+          if matches(main, predecessor) and matches(sha, predecessor):
+              sources = predecessor
 
           def verify(wid, file, digest, names):
               path = f".github/workflows/{file}"
@@ -125,7 +151,7 @@ jobs:
           PY
 
   measure:
-    name: Measure export quality and security with trusted code
+    name: Measure quality and security
     needs: verify
     if: needs.verify.outputs.result == 'success'
     runs-on: ubuntu-24.04
@@ -165,7 +191,7 @@ jobs:
         run: node ../policy/.github/controls/measure.mjs security "$TARGET"
 
   publish:
-    name: Publish exact-commit gates with the private governance app
+    name: Publish required checks
     needs: [verify, measure]
     if: always() && !cancelled() && needs.verify.result == 'success'
     runs-on: ubuntu-24.04

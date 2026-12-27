@@ -14,9 +14,19 @@ The publisher runs the workflow from `main` with a short-lived installation toke
 
 ## Resolve a pending or failed check
 
-1. Check **Media Mask product** and **OTS SDLC governance** for the latest commit. Resolve conflicts and failures. If retrying, rerun **all jobs** of the affected workflow so the latest attempt contains the full evidence.
-2. Open **Media Mask — Verify CI and publish the governance gate** on main. Compare the reported source run IDs and attempts with the current PR. An older report can be superseded while newer results arrive.
+1. Check **Browser tests** and **Project governance** for the latest commit. Resolve conflicts and failures. If retrying, rerun **all jobs** of the affected workflow so the latest attempt contains the full evidence.
+2. Open **Governance App** on main. Compare the reported source run IDs and attempts with the current PR. An older report can be superseded while newer results arrive.
 3. If both source workflows passed but the report is missing, run the publisher manually on main with the open PR number. Leaving it empty checks main only. Never supply credentials in a PR.
 4. Changes to the source workflow files require a separately reviewed update to the trusted digests on main before migration. Coordinate this with the repository owner and preserve the existing protection throughout.
 
 This repository uses direct pull requests to main. Validate a separate merge-group publishing path before enabling a merge queue.
+
+## RC13 transition
+
+Keep all six required contexts and their publisher IDs, strict freshness, pull requests and the prohibition on bypass, deletion and force pushes. Never bootstrap from a PR head.
+
+1. Review the exact pair of workflow hashes and job lists. Land only the publisher compatibility change through a protected PR first. It accepts the complete previous pair while main still uses it and rejects mixed pairs. Verify that the App still publishes for that main revision.
+2. Prepare a separate, reviewed policy commit descending from that main. Include the canonical verifier, product and comparison workflows, transition and measurement adapters, limits, suite, instructions and reconciled records. Preserve prior acceptance cases and the original vendor inventory. Push that immutable reference separately so a full checkout includes it. No unreviewed application changes belong in that reference.
+3. Set OTS_POLICY_FROM_SHA to the exact preceding main and OTS_POLICY_TO_SHA to the reviewed reference. Set OTS_GOVERNANCE_MODE to standard, OTS_TEST_FLOORS to a JSON map with js-ts at 25 and OTS_SUITE_PINS to a JSON map with js-ts at the reviewed SHA-256 of .github/ots-standard/js-ts.suite.mjs. Do not configure a second internal quality provider. Retain the separate required App checks. The browser suite requires Chrome and FFmpeg on the hosted worker.
+4. Open the migration PR. Validate all six results, both complete workflow attempts and the reviewed workflow digests. The comparison checks the real event base for lost scenarios and assertions, even when the policy reference differs. Confirm the same controls on main before removing both temporary policy SHA variables. Retain the suite pin, mode and test floor. Release Pages separately.
+5. If the PR fails, stop. Remove the temporary pins and keep main unchanged. After adoption revert through a separately reviewed PR, updating the publisher pins before any workflow transition. Do not disable checks or allow direct pushes.

@@ -1,0 +1,10 @@
+{
+  "unit": "lines",
+  "coverage": { "minimum": 1, "bps": 10000 },
+  "mutation": { "minimum": 5, "bps": 10000 },
+  "complexity": 5,
+  "samples": 30,
+  "p95Us": 100000,
+  "security": { "secrets": 12, "dependencies": 15, "static": 9, "behavior": 31 },
+  "asvs": ["v5.0.0-3.6.1"]
+}

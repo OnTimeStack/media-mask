@@ -91,6 +91,16 @@ try {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /not ok [0-9]+ - Given an unreviewed photo or video/);
   console.log('Confirmed that the suite rejects a missing review check');
+  writeFileSync(path.join(scratch, 'public/review.js'), policy);
+  const tracking = readFileSync(path.join(root, 'public/tracking.js'), 'utf8');
+  const inherited = tracking.replace('a.t === t && track.revealedAt === t', 'track.revealedAt !== undefined');
+  assert.notEqual(inherited, tracking, 'Update the frame consent mutation');
+  writeFileSync(path.join(scratch, 'public/tracking.js'), inherited);
+  const leaked = spawnSync(process.execPath, ['--test', '--test-reporter=tap', 'tests/core.test.cjs'],
+    { cwd: scratch, encoding: 'utf8', timeout: 30000 });
+  assert.equal(leaked.status, 1);
+  assert.match(leaked.stdout, /not ok [0-9]+ - Given identical geometry and brightness at a cut/);
+  console.log('Confirmed that the suite rejects a transferred reveal');
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -3,8 +3,23 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@lumis-sh/wasm-c": "0.26.5",
+    "@lumis-sh/wasm-cpp": "0.26.4",
+    "@lumis-sh/wasm-csharp": "0.26.8",
+    "@lumis-sh/wasm-css": "0.26.6",
+    "@lumis-sh/wasm-dart": "0.26.8",
+    "@lumis-sh/wasm-go": "0.26.6",
+    "@lumis-sh/wasm-html": "0.26.7",
+    "@lumis-sh/wasm-java": "0.26.5",
+    "@lumis-sh/wasm-python": "0.26.7",
+    "@lumis-sh/wasm-rust": "0.26.7",
+    "@lumis-sh/wasm-sql": "0.26.8",
+    "@lumis-sh/wasm-terraform": "0.26.5",
+    "@lumis-sh/wasm-vue": "0.26.5",
+    "gonzales-pe": "4.3.0",
     "marked": "17.0.6",
     "typescript": "5.9.3",
+    "web-tree-sitter": "0.27.3",
     "zod": "4.6.7"
   }
 }

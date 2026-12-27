@@ -1,8 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { withSyntax } from "./native-parser.js";
 import { portableModule } from "./portable.js";
-import { portableSource, nativeTest, buildFile, } from "../domain/project-layout.js";
+import { portableSource, presentation, familyOf, nativeTest, buildFile, } from "../domain/project-layout.js";
 import { createHash } from "node:crypto";
 import { browserEdges } from "./browser-scripts.js";
-import { staticAsset, appPage, testPath, directTest, } from "../domain/project-layout.js";
+import { staticAsset, appPage, testPath, nodeTestEntry, } from "../domain/project-layout.js";
 import ts from "typescript";
 import { isBuiltin } from "node:module";
 import { posix } from "node:path";
@@ -21,7 +24,7 @@ const extensions = [
     ".cts",
     ".tsx",
 ];
-const testing = (p) => testPath.test(p) || directTest.test(p) || nativeTest.test(p);
+const testing = (p) => testPath.test(p) || nodeTestEntry.test(p) || nativeTest.test(p);
 const signals = new Map([
     ["document", "dom"],
     ["window", "dom"],
@@ -47,7 +50,7 @@ function parse(path, text) {
         .parseDiagnostics.length)
         blocked();
     const imports = new Set(), effects = new Set();
-    let computed = false;
+    let computed = false, assertion = 0;
     function dependency(node) {
         if (node && ts.isStringLiteralLike(node))
             imports.add(node.text);
@@ -55,6 +58,15 @@ function parse(path, text) {
             computed = true;
     }
     function visit(node) {
+        if (ts.isCallExpression(node)) {
+            const target = node.expression;
+            if ((ts.isIdentifier(target) &&
+                /^(?:assert|expect|verify)$/.test(target.text)) ||
+                (ts.isPropertyAccessExpression(target) &&
+                    ts.isIdentifier(target.expression) &&
+                    target.expression.text === "assert"))
+                assertion++;
+        }
         if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
             if (node.moduleSpecifier)
                 dependency(node.moduleSpecifier);
@@ -84,6 +96,7 @@ function parse(path, text) {
         imports,
         effects,
         computed,
+        assertion,
         module: ts.isExternalModule(tree),
     };
 }
@@ -107,19 +120,37 @@ function localTarget(from, spec, paths) {
     const matches = candidates.filter((p) => paths.has(p));
     return matches.length === 1 ? matches[0] : undefined;
 }
-export function inspectArchitecture() {
-    const files = projectFiles((path) => (portableSource.test(path) &&
+export async function inspectArchitecture() {
+    // V8 optimizing compilation can exhaust native memory on large parser tables.
+    // Use only the baseline WASM compiler in a bounded, provider-free subprocess.
+    const worker = fileURLToPath(new URL("./native-worker.js", import.meta.url));
+    const child = spawnSync(process.execPath, ["--liftoff-only", "--max-old-space-size=512", worker], {
+        cwd: process.cwd(),
+        env: {},
+        encoding: "utf8",
+        timeout: 20000,
+        killSignal: "SIGKILL",
+        maxBuffer: 2097152,
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (child.error || child.status !== 0 || child.signal)
+        blocked();
+    return JSON.parse(child.stdout);
+}
+export async function inspectGraph() {
+    const files = projectFiles((path) => ((portableSource.test(path) || presentation.test(path)) &&
         !buildFile.test(path) &&
         !staticAsset.test(path)) ||
-        appPage.test(path) ||
-        extensions.includes(posix.extname(path)) ||
+        extensions.includes(posix.extname(path).toLowerCase()) ||
         path === "package.json");
-    const sources = new Set(files.filter((p) => !appPage.test(p) &&
+    const sources = new Set(files.filter((p) => !presentation.test(p) &&
         p !== "package.json" &&
         !testing(p) &&
         !/\.d\.[cm]?ts$/.test(p)));
     const modules = [];
     const portable = [];
+    const assertions = Object.create(null);
+    const families = new Set(), tested = new Set();
     let bytes = 0, tests = 0, nodeTests = false, esm = false;
     const bundled = (path) => staticAsset.test(path) || /^(assets|vendor)\//.test(path);
     const gaps = new Set();
@@ -128,7 +159,7 @@ export function inspectArchitecture() {
         "react",
         "vue",
         "@angular/core",
-        "svelte",
+        "vite",
         "express",
         "fastify",
         "@nestjs/core",
@@ -146,8 +177,16 @@ export function inspectArchitecture() {
         const text = read(path);
         if ((bytes += Buffer.byteLength(text)) > 8388608)
             blocked();
-        if (appPage.test(path)) {
-            pages.set(path, text);
+        if (presentation.test(path)) {
+            const issue = await withSyntax(path, text, () => { });
+            if (issue)
+                gaps.add(issue);
+            if (appPage.test(path))
+                pages.set(path, text);
+            if (!sources.size && !testing(path)) {
+                families.add("js-ts");
+                modules.push({ path, imports: [], effects: ["dom"] });
+            }
             continue;
         }
         if (path === "package.json") {
@@ -159,25 +198,56 @@ export function inspectArchitecture() {
             continue;
         }
         if (portableSource.test(path)) {
-            if (testing(path))
+            const family = familyOf(path);
+            const embedded = [];
+            const issues = new Set();
+            const parsed = await portableModule(path, text, sources, issues, (code) => embedded.push(code));
+            for (const issue of issues)
+                if (!testing(path) || !issue.endsWith("-import"))
+                    gaps.add(issue);
+            if (testing(path)) {
                 tests++;
-            else {
-                portable.push(path);
-                modules.push(portableModule(path, text, sources));
-                if (/\.rs$/.test(path) && /#\[test\]/.test(text))
-                    tests++;
+                if (parsed.substantive)
+                    tested.add(family);
+                assertions[path] = parsed.assertions;
+                continue;
             }
+            portable.push(path);
+            if (!/\.h$/i.test(path) ||
+                ![...sources].some((p) => familyOf(p) === "cpp"))
+                families.add(family);
+            if (parsed.inline && parsed.substantive) {
+                assertions[path] = parsed.assertions;
+                tests++;
+                tested.add(family);
+            }
+            if (!embedded.length) {
+                modules.push(parsed.module);
+                continue;
+            }
+            const result = parse(path + ".ts", embedded.join("\n"));
+            for (const e of parsed.module.effects)
+                result.effects.add(e);
+            record(path, result);
             continue;
         }
         if (!sources.has(path)) {
             if (testing(path)) {
                 tests++;
-                if (parse(path, text).imports.has("node:test"))
+                const result = parse(path, text);
+                if (result.assertion)
+                    tested.add("js-ts");
+                assertions[path] = result.assertion;
+                if (result.imports.has("node:test"))
                     nodeTests = true;
             }
             continue;
         }
-        const parsed = parse(path, text);
+        if (!bundled(path))
+            families.add("js-ts");
+        record(path, parse(path, text));
+    }
+    function record(path, parsed) {
         trees.set(path, parsed.tree);
         if (parsed.computed)
             gaps.add("computed-import");
@@ -223,8 +293,11 @@ export function inspectArchitecture() {
     const browser = pages.size > 0 || app.some((m) => m.effects.includes("dom"));
     const node = app.some((m) => m.effects.includes("node"));
     return {
-        scope: portable.length ? "portable-static" : "static-js-ts",
+        scope: portable.length ? "native-syntax" : "static-js-ts",
         portable,
+        families: [...families].sort(),
+        assertions,
+        missingTests: [...families].filter((f) => !tested.has(f)).sort(),
         authorized: false,
         formalArchitecture: "unverified",
         observedShape: browser && esm && !node

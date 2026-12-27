@@ -89,8 +89,10 @@ async function scanFrames(state, source, mb, detectVideo) {
   for await (const sample of state.sink.canvases()) {
     if (state.cancelled) throw Error();
     const t=sample.timestamp;
+    // Packet and decoded timestamps may differ by a rounded microsecond.
+    // Reject overlapping tolerance windows and retain the decoded timestamp.
     if (!Number.isFinite(t) || t<0 || t>60 || !(Math.abs(t-state.frames[index])<0.000002) ||
-        (index && t<=state.frames[index-1])) throw Error('Incomplete video timeline');
+        (index && t-state.frames[index-1]<0.000004)) throw Error('Incomplete video timeline');
     message('Scanning frame '+(index+1)+' of '+state.frames.length);
     const proposals=await detectVideo(sample.canvas);
     if (state.cancelled) throw Error();
@@ -198,9 +200,7 @@ async function openVideo(file) {
     get('play').textContent='Play';
     refreshTracks();
     preview(state);
-    message(state.tracks.some(track=>track.restricted) ?
-      'Uncertain tracks start hidden. You can reveal only one frame at a time on each uncertain track.' :
-      state.tracks.length ? 'Review the entire clip. Masks can drift or switch people.' :
+    message(state.tracks.length ? 'Reveals apply to one frame only. Review the entire clip before sharing.' :
       'No faces detected. Drag to add manual masks.');
   } catch (error) {
     if (!state.cancelled && !(error instanceof RangeError)) console.error(error);
@@ -328,14 +328,19 @@ function undoVideo() {
   preview(clip);
 }
 function toggleTrack(track) {
-  if (track.restricted) {
-    const time=frameTime(clip);
+  if (!track.name) {
+    const time=clip.displayTime;
+    if (!clip.video.paused || clip.video.seeking || get('frame').inert) {
+      clip.video.pause();
+      message('Pause and check the displayed frame before revealing it.');
+      return;
+    }
     if (!track.keys.some(key=>key.t===time)) {
       message('This mask bridges a detection gap and must stay hidden.');
       return;
     }
     editTracks(()=>{track.revealedAt=track.revealedAt===time ? undefined : time});
-    message('Uncertain match. Visibility changes apply to this frame only.');
+    message('Only one frame per detected track can be revealed at a time.');
     return;
   }
   editTracks(()=>{track.visible=!track.visible;return track.name});
@@ -384,7 +389,7 @@ async function exportVideo() {
     const result=document.createElement('canvas');
     frame.width=result.width=canvas.width;
     frame.height=result.height=canvas.height;
-    const source=frame.getContext('2d'), dest=result.getContext('2d');
+    const source=frame.getContext('2d',{willReadFrequently:true}), dest=result.getContext('2d',{willReadFrequently:true});
     let processed=0, maskedFrames=0;
     job=await mb.Conversion.init({input:clip.input,output,tracks:'primary',tags:{},
       audio:keep?{codec:'opus'}:{discard:true},
@@ -393,7 +398,7 @@ async function exportVideo() {
           source.clearRect(0,0,frame.width,frame.height);
           sample.draw(source,0,0,frame.width,frame.height);
           const time=clip.frames[processed];
-          if (!(Math.abs(time-sample.timestamp)<0.000002)) throw Error('Unreviewed frame');
+          if (time!==sample.timestamp) throw Error('Unreviewed frame');
           const regions=boxesAt(approvedTracks,time);
           if (regions.some(box=>!box.visible)) maskedFrames++;
           paint(frame,regions,dest,result);

@@ -4,7 +4,8 @@ const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const tile = document.createElement('canvas');
 tile.width = tile.height = 5;
-const tiny = tile.getContext('2d');
+// Keep the privacy downsample on one raster path across repeated exports.
+const tiny = tile.getContext('2d', { willReadFrequently: true });
 let photo,
   masks = [],
   historyStack = [],
@@ -54,7 +55,7 @@ function render() {
   const selection = list.selectedIndex;
   const labels = masks.map(
     (mask, index) =>
-      (mask.track?.name || 'Region ' + (index + 1)) + (mask.track?.restricted ? ' · single frame' : '') + (mask.visible ? ' · revealed' : ' · hidden'),
+      (mask.track?.name || 'Region ' + (index + 1)) + (mask.track && !mask.track.name ? ' · single frame' : '') + (mask.visible ? ' · revealed' : ' · hidden'),
   );
   if (list.length !== labels.length || labels.some((label, i) => list.options[i].text !== label)) {
     list.replaceChildren(...labels.map((label) => new Option(label)));

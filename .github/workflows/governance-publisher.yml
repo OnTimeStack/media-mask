@@ -73,7 +73,7 @@ jobs:
           require(re.fullmatch("[a-f0-9]{40}", sha), "Invalid head")
 
           if kind == "pull_request":
-              prs = [p for p in api(f"commits/{sha}/pull_requests?per_page=100")
+              prs = [p for p in api(f"commits/{sha}/pulls?per_page=100")
                      if p["state"] == "open" and p["base"]["ref"] == "main"
                      and p["base"]["repo"]["full_name"] == repo and p["head"]["sha"] == sha]
               require(len(prs) == 1, "No unique current pull request to main")

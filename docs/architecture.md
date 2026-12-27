@@ -4,16 +4,16 @@ The project owner chose this boundary for photo and video editing. Keeping the s
 
 ```mermaid
 flowchart TD
-  Editor[File and pointer events] --> Photos[Photo detector]
+  Editor[File, keyboard and pointer events] --> Photos[Photo detector]
   Photos --> Geometry[Mask geometry]
   Editor --> Geometry
   Editor --> View[Canvas and overlays]
-  Editor --> Video[Video controller]
+  Editor --> Video[Video and export controls]
   Video --> View
   Video --> Detector[Video detector]
   Video --> Geometry
   Video --> Tracking[Tracking and interpolation]
-  Video --> Policy[Review policy]
+  Video --> Policy[Photo and video review policy]
   Video --> Codec[Local decoder and encoder]
 ```
 
@@ -21,6 +21,7 @@ The core accepts values and returns decisions. Only the shell accesses media, DO
 
 - **Adapter** isolates face-api and YuNet from editing. Photo boxes and raw video proposals have different contracts. Swapping them as Strategies would silently drop confidence or timing information.
 - **Memento** stores bounded snapshots for undo. A restored track still needs review. Undo never restores a previous confirmation.
+- **Export** uses one decision for both formats. The shell reads readiness, pending edits, active masks and explicit confirmation. Both the button and the download handler consult the same rule. Each download consumes confirmation. Video conversion checks that all expected frames were processed and at least one was masked.
 - **Operations** use local status messages without sending media or telemetry. Scan time grows with clip length. Export buffers the result in memory. Test on target hardware and shorten clips after memory failures. A photo detector failure needs manual masking. Video analysis failure stops the workflow.
 
 Static checks cannot prove detector accuracy, safe sharing or absence of all runtime effects. Review the diagram, adapter contracts and browser behavior when changing a boundary.

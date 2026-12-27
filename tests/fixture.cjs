@@ -1,5 +1,5 @@
 // Stream thirty synthetic PNG frames to FFmpeg. No image files or network inputs.
-const { chromium } = require('playwright');
+const { chromium } = require('playwright-core');
 const { once } = require('node:events');
 
 async function generate() {

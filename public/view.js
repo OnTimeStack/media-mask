@@ -50,6 +50,17 @@ function render() {
     position(box, mask);
     get('frame').append(box);
   }
+  const list = get('maskList');
+  const selection = list.selectedIndex;
+  const labels = masks.map(
+    (mask, index) =>
+      (mask.track?.name || 'Region ' + (index + 1)) + (mask.visible ? ' · revealed' : ' · hidden'),
+  );
+  if (list.length !== labels.length || labels.some((label, i) => list.options[i].text !== label)) {
+    list.replaceChildren(...labels.map((label) => new Option(label)));
+    if (selection >= 0 && selection < list.length) list.selectedIndex = selection;
+  }
+  list.disabled = get('toggleMask').disabled = !masks.length;
   const shown = masks.filter((m) => m.visible).length;
   get('count').textContent = masks.length - shown + ' blurred · ' + shown + ' revealed';
   get('undo').disabled = !historyStack.length;

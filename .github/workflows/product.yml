@@ -1,0 +1,47 @@
+name: Media Mask product
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Media Mask product tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: site
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: OnTimeStack/ots-sdlc
+          ref: 33d9628c4a7a52cb12ea88ceddcc974823a31002
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.21.0'
+      - name: Prepare Chrome and FFmpeg
+        run: |
+          google-chrome --version
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Build pinned verifier outside the project
+        working-directory: engine
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Check architecture, policy mutations and rendered exports
+        working-directory: site
+        env:
+          OTS_SDLC_CLI: ${{ github.workspace }}/engine/dist/cli.js
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run verify
+          test -z "$(git status --porcelain --untracked-files=all --ignored -- public)"
+          echo "Tested static tree $(git rev-parse HEAD:public) at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"

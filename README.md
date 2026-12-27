@@ -5,8 +5,14 @@ Hide faces in a photo or a short video before sharing a copy. Check detected box
 ## Privacy and limits
 Files and models are processed in the browser without uploading media to an application server. Closing the tab clears the editor. Downloads remain on disk. Detection can miss faces and blur cannot guarantee anonymity. Check every export for identifying details before sharing.
 
+Both photos and videos require at least one hidden region and a fresh review before every download. If detection fails or finds nothing in a photo, add a manual mask first. Editing, revealing a region, changing files or audio, undoing and exporting clear the confirmation. An active mask does not prove every face is covered.
+
+Open **Keyboard controls and precise placement** to select a region and toggle its visibility without a pointer. Enter the left edge, top edge, width and height as whole percentages of the image. The rectangle must fit and exceed five source pixels in both dimensions. Pause a video before positioning a mask.
+
 ## Local use
-With Python 3 installed, run from the repository root:
+Open the repository in a trusted Dev Containers client or use Python 3 and Node 24 locally. The repository profile provides Python for the HTTP server and Node for tests. It does not launch services or install the separate verification CLI, Chrome, FFmpeg or Playwright. For container use, forward port 8174 to localhost only.
+
+Run from the repository root:
 
 ```sh
 python3 -m http.server 8174 --bind 127.0.0.1 --directory public
@@ -20,7 +26,14 @@ The [Functional Core, Imperative Shell design](docs/architecture.md) separates m
 The static site lives in public. The editor coordinates photo and video workflows. Local assets in public/vendor include [face-api.js 0.22.2](https://github.com/justadudewhohacks/face-api.js/tree/0.22.2), its license and local model files.
 
 ## Tests
-Use Node 24.21 and a trusted OTS SDLC 0.2.0-rc.10 installation. Set OTS_SDLC_CLI to the absolute path of its dist/cli.js. Run from the repository root.
+Use Node 24.21.0 and a trusted OTS SDLC 0.2.0-rc.13 installation. Set OTS_SDLC_CLI to the absolute path of its dist/cli.js. Install Chrome and FFmpeg with libx264 and AAC. Run the full suite from the repository root.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run verify
+```
+
+The browser runner starts an isolated local server on a free port and removes the generated fixtures afterwards. It rejects changes to the static files during testing. For the core and governance checks alone, run
 
 ```sh
 node tests/verify.cjs
@@ -28,7 +41,7 @@ node tests/verify.cjs
 
 The verifier compares the module graph with the decision, checks documentation, diagram presence and vendor changes, and runs core tests. Negative controls deliberately break an isolated copy to verify that the checks catch regressions. It uses working copy records by default. For independent comparison, set MEDIA_MASK_BASE to a trusted full Git commit containing both records. Review intentional changes to either record separately. The [documentation snapshot](docs/documentation.json) covers the supported project files. This local command does not configure Git hooks or branch protection.
 
-For browser tests keep the local server running. Use Chrome, Playwright 1.62.1 available to Node and FFmpeg with libx264 and AAC. The generated two-second cartoon and outputs stay in a new temporary directory.
+To debug individual browser tests, first start the Python server above. The lockfile supplies Playwright Core 1.62.1. The generated two-second cartoon and outputs stay in a new temporary directory.
 
 ```sh
 node test.cjs
@@ -37,7 +50,7 @@ node tests/fixture.cjs | ffmpeg -loglevel error -framerate 15 -f image2pipe -i -
 node video-test.cjs "$work/moving.mp4" "$work/out.webm"
 ```
 
-The photo smoke test runs the local detector on a pattern and simulates boxes for editing checks. The video test follows a moving synthetic face, checks preview timing, compares decoded frames against masked pixels and checks silent and Opus exports. These regressions do not measure accuracy on real people.
+Tests exercise crossings, short gaps, uncertain detections and a deliberate mutation that removes the review condition. The photo test expects zero detections on a synthetic pattern, covers two injected targets, then forces a detector error and verifies the manually corrected PNG. The video test also checks the photo detector on a positive synthetic frame. It follows a moving synthetic face, checks preview timing, requires a single automatic mask over the expected target in all 30 decoded frames, compares their pixels with the masked reference and checks silent and Opus exports. These regressions do not measure accuracy on real people.
 
 ## Video review in Chrome
 Choose a short browser-decodable MP4, MOV or WebM. Codec support varies. Keep the tab open during analysis and export. The editor holds the exported file in memory.
@@ -52,9 +65,17 @@ tracking.js matches geometry at six samples per second. Fast motion, cuts and oc
 
 Video analysis uses overlapping tiles with [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [ONNX Runtime Web 1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0). Both are served locally under the licenses in public/vendor. Weak detections contribute to tracking only if a stronger detection confirms the track. This can miss brief or obscured faces. The photo detector remains unchanged.
 
-## GitHub Pages
-The site publishes the root of the gh-pages branch. After committing changes on main, publish the static directory with `git subtree push --prefix=public origin gh-pages`. Verify the Pages deployment and run the browser checks against the published URL.
+## Governance and publication
 
-## Governance CI
+The product workflow runs the full suite on pull requests, merge groups and main. It records the tested commit and static tree. Require **Media Mask product tests** alongside **OTS SDLC governance** in the repository settings. A workflow file alone does not enforce branch protection.
 
-The versioned GitHub workflow in `.github/workflows/ots-governance.yml` checks architecture, assets, documentation and test presence against the base revision. It runs on pull requests and default-branch pushes. The first policy needs separate review and a manual baseline run on the default branch. Protect the workflow and require its check in GitHub before relying on merge enforcement. Browser and core tests remain separate. No local hooks are required.
+The product suite uses RC13 while the protected policy stays at its previous revision. The RC13 policy transition needs separate review of the verifier, project instructions and documentation snapshot. Keep the existing protected check active during that transition. The generic Node runner cannot launch this browser suite. Before enabling RC13 remotely, configure protected quality and security results via OTS_QUALITY_APP and an independent native publisher for js-ts via OTS_NATIVE_APPS. The publisher must run the full suite for the exact revision and report the observed passing count. Local checks do not establish provider approval.
+
+GitHub Pages serves the root of gh-pages independently of main. Only publish the tested public tree from an approved commit. With current remote references, confirm the deployed tree and compare the served files before replaying the tests locally.
+
+```sh
+git diff --exit-code HEAD:public origin/gh-pages
+npm run verify:pages
+```
+
+The second command contacts the public site explicitly. It checks the root page and every runtime asset against local hashes. It never sends media or executes downloaded code. A mismatch blocks verification. Smoke-test the live editor separately with synthetic inputs before sharing the link. On failure, suspend use and restore the last independently verified safe tree with release approval.

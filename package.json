@@ -1,0 +1,14 @@
+{
+  "name": "media-mask",
+  "private": true,
+  "scripts": {
+    "test": "node tests/verify.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "verify:pages": "node tests/browser.cjs --pages",
+    "verify": "npm test && npm run test:browser"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  },
+  "packageManager": "npm@11.19.0"
+}

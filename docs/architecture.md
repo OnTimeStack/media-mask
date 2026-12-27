@@ -25,3 +25,7 @@ The core accepts values and returns decisions. Only the shell accesses media, DO
 - **Operations** use local status messages without sending media or telemetry. Scan time grows with the number of frames. Byte, duration, resolution, frame and region limits bound work. Oversized clips fail closed. Export buffers the result in memory. Test on target hardware and shorten clips after memory failures. A photo detector failure needs manual masking. Video analysis failure stops the workflow.
 
 Static checks cannot prove detector accuracy, safe sharing or absence of all runtime effects. Review the diagram, adapter contracts and browser behavior when changing a boundary.
+
+## Regression tests
+
+The [core tests](../tests/core.test.cjs) check both the decision and the rendered regions. After a missed frame or an abrupt appearance change, the tracker must restrict the match, clear track-wide visibility and keep the next box hidden.

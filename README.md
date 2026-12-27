@@ -53,24 +53,34 @@ ffmpeg -loglevel error -i "$work/moving.mp4" -vf "drawbox=x=0:y=0:w=iw:h=ih:colo
 node video-test.cjs "$work/moving.mp4" "$work/out.webm" "$work/brief.mp4"
 ```
 
-Tests exercise crossings, short gaps, uncertain detections and a deliberate mutation that removes the review condition. The photo test expects zero detections on a synthetic pattern, covers two injected targets, then forces a detector error and verifies the manually corrected PNG. The video test also checks the photo detector on a positive synthetic frame. It follows a moving synthetic face, checks preview timing, requires a single automatic mask over the expected target in all 30 decoded frames, compares their pixels with the masked reference and checks silent and Opus exports. A second clip contains a face in frame 1 only. The test checks mask geometry, pixel change and detection on the decoded export. These regressions do not measure accuracy on real people.
+Tests exercise crossings, short gaps, uncertain detections and two deliberate mutations that remove the review condition or transfer a reveal. The photo test expects zero detections on a synthetic pattern, covers two injected targets, then forces a detector error and verifies the manually corrected PNG. The video test also checks the photo detector on a positive synthetic frame. It follows a moving synthetic face, checks preview timing, requires a single automatic mask over the expected target in all 30 decoded frames, compares their pixels with the masked reference and checks silent and Opus exports. A second clip contains a face in frame 1 only. The test checks mask geometry, pixel change and detection on the decoded export. These regressions do not measure accuracy on real people.
 
 ## Video review in Chrome
 Choose a short browser-decodable MP4, MOV or WebM. Codec support varies. Keep the tab open during analysis and export. The editor analyzes every decoded frame locally. Limit input to 60 seconds, 100 MiB, 1,800 frames, 1,920 pixels on the longer side and 2,073,600 pixels per frame. Output is buffered up to 128 MiB. Dense scenes can exceed the tracking budget. Trim or downscale the clip when prompted. These limits do not guarantee adequate memory on every device.
 
 - Play or scrub to review. Use the arrows beside the timeline to step one frame.
-- Click a box to reveal or hide its track. For uncertain matches, only one selected frame per track can be visible. Revealing another frame hides the previous one. Review the full track after revealing it. A person may span multiple tracks and a track may switch people at crossings.
+- Pause and click a detected box to reveal or hide just the displayed frame. Only one frame per automatic track can be visible at a time. Manual masks retain their selected time interval. Revealing another frame hides the previous one. Review the full track after revealing it. A person may span multiple tracks and a track may switch people at crossings.
 - Drag to start an extra mask. Choose its number, seek forward, click Set position and redraw it. Positions interpolate between corrections. End here excludes the current frame and everything after it. Undo reverses the last edit.
 - Confirm review of the whole clip and audio choice before each export. Editing, undoing or changing audio clears confirmation.
 - Export WebM produces VP9 video without sound by default. Keep original audio also enables preview sound and requests Opus audio in the export. Voices and background details may identify people. Review the downloaded file before sharing.
 
-tracking.js compares geometry at each decoded frame. Overlap, competing assignments, missed frames and sudden changes restrict visibility. This heuristic can still miss identity switches. video.js handles review and frame processing using the bundled [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) browser module, distributed under the included MPL 2.0 license.
+tracking.js compares geometry at each decoded frame. The tracker flags overlap, competing assignments, missed frames and sudden changes. Even a confident match never carries a reveal to a different frame. This heuristic can still miss identity switches. video.js handles review and frame processing using the bundled [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) browser module, distributed under the included MPL 2.0 license.
 
 Video analysis uses overlapping tiles with [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [ONNX Runtime Web 1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0). Both are served locally under the licenses in public/vendor. Weak-only tracks stay masked by default and allow only a frame-specific reveal. This can miss brief or obscured faces. The photo detector remains unchanged.
 
 ## Governance and publication
 
-Main requires a pull request and six [merge checks](https://github.com/OnTimeStack/media-mask/blob/main/.github/GOVERNANCE.md). GitHub Actions runs product tests, the RC13 base comparison and the original governance verifier. A private app reports independent quality and security checks plus the combined result. These checks cover the export rule, selected integrity controls and synthetic tests. They do not certify privacy or real-world detection accuracy.
+Main requires a pull request and six [merge checks](https://github.com/OnTimeStack/media-mask/blob/main/.github/GOVERNANCE.md). GitHub Actions runs product tests, the RC13 base comparison and a base-pinned governance verifier. A private app reports independent quality and security checks plus the combined result. These checks cover the export rule, selected integrity controls and synthetic tests. They do not certify privacy or real-world detection accuracy.
+
+### Standard checks and private publisher
+
+**Standard** uses GitHub Actions with read-only jobs. Keep the existing **OTS SDLC governance** check. The separate **Media Mask — All product and Standard checks** job requires three successful results for the candidate.
+
+- **Media Mask product tests** runs the Node and Chrome suites, checks the exported files and records the tested site tree.
+- **RC13 base comparison** checks the previous revision with a pinned engine. It protects engineering records, architecture, documentation, instructions, Dev Container, assets, scenarios and assertions. PRs also require conventional titles and commit subjects without coauthor trailers.
+- **Standard — Export quality, privacy and dependency integrity** uses the reviewed base adapter on a separate worker. It tests all 32 export states, five mutations, restoration and the timing of 30 batches of 320 decisions. Coverage applies only to the single return statement of the reviewed export rule. The job checks common credential patterns, dependency pins, first-party scripts and local asset loading. These checks do not establish detector accuracy or replace a security audit.
+
+**Activation** requires a separately reviewed baseline. See the migration sequence in .github/GOVERNANCE.md. The private App remains an additional required gate for this project. Standard itself requires no private publisher. Local results do not prove remote activation.
 
 GitHub Pages serves the root of gh-pages independently of main. Only publish the tested public tree from an approved commit. With current remote references, confirm the deployed tree and compare the served files before replaying the tests locally.
 

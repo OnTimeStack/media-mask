@@ -10,7 +10,7 @@ function videoWithinBudget({bytes, duration, width, height, frames}) {
 
 function hasHiddenTarget(track) {
   if (track.end <= Math.max(0, track.begin)) return false;
-  if (!track.restricted) return !track.visible;
+  if (track.name) return !track.visible;
   return track.keys.some(key => key.t !== track.revealedAt);
 }
 
@@ -83,9 +83,8 @@ function boxesAt(tracks, t) {
       b = keys[lo] || a;
     const ratio = a === b ? 0 : (t - a.t) / (b.t - a.t);
     // No authorization outside observed frames, even inside the padding window.
-    const observed = Math.abs(a.t - t) < 0.000002;
-    const visible = track.name ? track.visible : observed &&
-      (track.restricted ? track.revealedAt === a.t : track.visible);
+    // Similarity links geometry only. A reveal belongs to one observed frame.
+    const visible = track.name ? track.visible : a.t === t && track.revealedAt === t;
     const box = { track, visible };
     for (const k of ['x', 'y', 'w', 'h']) box[k] = Math.round(a[k] + ratio * (b[k] - a[k]));
     boxes.push(box);

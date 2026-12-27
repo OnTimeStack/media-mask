@@ -11,24 +11,26 @@ on:
         type: string
 
 permissions: {}
+concurrency:
+  group: media-mask-report-${{ github.event.workflow_run.event }}-${{ github.event.workflow_run.head_sha || inputs.pr || github.sha }}
+  cancel-in-progress: false
 jobs:
-  report:
-    name: Verify product tests and governance with the private app
+  verify:
+    name: Bind the latest CI attempts to the target commit
     if: >-
       github.repository == 'OnTimeStack/media-mask' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        github.event.workflow_run.event == 'pull_request' ||
        (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
-    concurrency:
-      group: media-mask-report-${{ github.event.workflow_run.head_sha || inputs.pr || github.sha }}
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
       pull-requests: read
-      id-token: write
+    outputs:
+      target: ${{ steps.evidence.outputs.target }}
+      result: ${{ steps.evidence.outputs.result }}
     steps:
       # This file runs on main. Never execute PR code, caches or artifacts here.
       - name: Resolve the current head and verify both reviewed workflows
@@ -101,7 +103,7 @@ jobs:
               run = max(runs, key=lambda item: item["run_number"])
               rid, attempt = run["id"], run["run_attempt"]
               print(f"{file} run {rid}, attempt {attempt}")
-              if kind == "pull_request" and run["pull_requests"]:
+              if kind == "pull_request":
                   if not any(p["number"] == pr["number"] and p["head"]["sha"] == sha
                              and p["base"]["ref"] == "main" and p["base"]["sha"] == main
                              for p in run["pull_requests"]):
@@ -122,6 +124,55 @@ jobs:
               print(f"target={sha}\nresult={result}", file=out)
           PY
 
+  measure:
+    name: Measure export quality and security with trusted code
+    needs: verify
+    if: needs.verify.outputs.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      quality: ${{ steps.quality.outcome }}
+      security: ${{ steps.security.outcome }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: policy
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.verify.outputs.target }}
+          persist-credentials: false
+          path: candidate
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Measure export state coverage, mutation and latency
+        id: quality
+        working-directory: candidate
+        env:
+          TARGET: ${{ needs.verify.outputs.target }}
+        run: node ../policy/.github/controls/measure.mjs quality "$TARGET"
+      - name: Check asset pins, content policy, secret patterns and denied exports
+        if: success() || failure()
+        id: security
+        working-directory: candidate
+        env:
+          TARGET: ${{ needs.verify.outputs.target }}
+        run: node ../policy/.github/controls/measure.mjs security "$TARGET"
+
+  publish:
+    name: Publish exact-commit gates with the private governance app
+    needs: [verify, measure]
+    if: always() && !cancelled() && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      id-token: write
+    steps:
       - name: Request a repository-scoped installation token via OIDC
         id: app
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -134,29 +185,45 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           INSTALLATION: ${{ steps.app.outputs.installation-id }}
-          TARGET: ${{ steps.evidence.outputs.target }}
-          RESULT: ${{ steps.evidence.outputs.result }}
+          TARGET: ${{ needs.verify.outputs.target }}
+          CI_RESULT: ${{ needs.verify.outputs.result }}
+          MEASURE: ${{ needs.measure.result }}
+          QUALITY: ${{ needs.measure.outputs.quality }}
+          SECURITY: ${{ needs.measure.outputs.security }}
         run: |
           set -euo pipefail
-          [[ "$INSTALLATION" == 198163526 && "$RESULT" =~ ^(success|failure|pending)$ && "$TARGET" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$INSTALLATION" == 198163526 && "$CI_RESULT" =~ ^(success|failure|pending)$ && "$TARGET" =~ ^[a-f0-9]{40}$ ]]
           api="repos/$GITHUB_REPOSITORY"
-          name="Media Mask — Product tests and governance"
-          key="media-mask-gate-$TARGET"
-          existing=$(gh api "$api/commits/$TARGET/check-runs?app_id=6419698&filter=all&per_page=100" |
-            jq -er --arg key "$key" --arg name "$name" '
-              select(.total_count <= 100) | [.check_runs[] | select(.app.id == 6419698 and
-                .name == $name and .external_id == $key and .head_sha == env.TARGET)] |
-              if length == 0 then "new" elif length == 1 then .[0].id else error("Duplicate result") end')
-          request=(-X POST "$api/check-runs" -f head_sha="$TARGET")
-          if [[ "$existing" != new ]]; then
-            [[ "$existing" =~ ^[1-9][0-9]*$ ]]
-            request=(-X PATCH "$api/check-runs/$existing")
+          publish() {
+            local name="$1" key="media-mask-$2-$TARGET" summary="$4"
+            export RESULT="$3"
+            existing=$(gh api "$api/commits/$TARGET/check-runs?app_id=6419698&filter=all&per_page=100" |
+              jq -er --arg key "$key" --arg name "$name" '
+                select(.total_count <= 100) | [.check_runs[] | select(.app.id == 6419698 and
+                  .name == $name and .external_id == $key and .head_sha == env.TARGET)] |
+                if length == 0 then "new" elif length == 1 then .[0].id else error("Duplicate result") end')
+            request=(-X POST "$api/check-runs" -f head_sha="$TARGET")
+            if [[ "$existing" != new ]]; then
+              [[ "$existing" =~ ^[1-9][0-9]*$ ]]
+              request=(-X PATCH "$api/check-runs/$existing")
+            fi
+            status=(-f status=completed -f conclusion="$RESULT")
+            if [[ "$RESULT" == pending ]]; then status=(-f status=in_progress); fi
+            gh api "${request[@]}" "${status[@]}" -f name="$name" -f external_id="$key" \
+              -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              -f "output[title]=$name — $RESULT" \
+              -f "output[summary]=$summary" |
+              jq -e '.app.id == 6419698 and .head_sha == env.TARGET and
+                (if env.RESULT == "pending" then .status == "in_progress" else .conclusion == env.RESULT end)'
+          }
+          quality=$CI_RESULT
+          security=$CI_RESULT
+          result=$CI_RESULT
+          if [[ "$CI_RESULT" == success ]]; then
+            [[ "$QUALITY" == success ]] || quality=failure
+            [[ "$SECURITY" == success ]] || security=failure
+            [[ "$MEASURE" == success && "$quality" == success && "$security" == success ]] || result=failure
           fi
-          status=(-f status=completed -f conclusion="$RESULT")
-          if [[ "$RESULT" == pending ]]; then status=(-f status=in_progress); fi
-          gh api "${request[@]}" "${status[@]}" -f name="$name" -f external_id="$key" \
-            -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            -f "output[title]=Product tests and governance — $RESULT" \
-            -f "output[summary]=Checks the product tests, RC13 comparison and required governance on this commit. See Details for the source runs." |
-            jq -e '.app.id == 6419698 and .head_sha == env.TARGET and
-              (if env.RESULT == "pending" then .status == "in_progress" else .conclusion == env.RESULT end)'
+          publish "OTS quality js-ts" quality "$quality" "Export decision coverage, five mutations and timing after the source CI passes."
+          publish "OTS security js-ts" security "$security" "Asset integrity, static checks and negative export cases after the source CI passes."
+          publish "Media Mask — Product tests and governance" gate "$result" "Product, RC13 comparison, governance, quality and security must all pass."

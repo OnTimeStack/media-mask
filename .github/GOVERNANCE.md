@@ -5,9 +5,12 @@ Open a pull request against `main`. Keep the branch up to date. Two different pu
 | Check | Publisher | Evidence |
 | --- | --- | --- |
 | OTS SDLC governance | GitHub Actions | The trusted base verifier checks the proposed tree. |
+| Media Mask product tests and RC13 base comparison | GitHub Actions | Both jobs must pass, including the browser suite. |
+| OTS quality js-ts | OnTimeStack SDLC Governance | A trusted runner exercises all 32 input states of the pinned export decision, kills five mutants and checks the 95th percentile of 30 timing batches. |
+| OTS security js-ts | OnTimeStack SDLC Governance | The runner checks the lockfile and vendor pins, common credential patterns, first-party scripts, CSP, local assets and 31 denied export states. |
 | Media Mask — Product tests and governance | OnTimeStack SDLC Governance | The private app checks the product tests, RC13 base comparison and governance jobs for the PR head. |
 
-The publisher runs the workflow from `main` with a short-lived installation token. It reads GitHub metadata and workflow definitions. It never runs the proposed code. The same check also reports on main after merge. Its success covers the named jobs only. It does not certify face detection accuracy, approve a release or deploy Pages.
+The publisher runs the workflow from `main` with a short-lived installation token. It reads GitHub metadata and workflow definitions. A separate read-only job runs the reviewed measurement script from main. Only the byte-pinned export function runs from the target. Only the publishing job receives an installation token. The same check also reports on main after merge. The aggregate requires all five source checks. Measurements cover the export decision and stated safeguards, not application-wide coverage or a full security audit. Main requires a PR with up-to-date checks and resolved threads. Human approval is optional. No bypass is configured. It does not certify face detection accuracy, approve a release or deploy Pages.
 
 ## Resolve a pending or failed check
 

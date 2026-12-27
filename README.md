@@ -1,5 +1,7 @@
 # Media Mask
 
+[![Open Media Mask on GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Open%20Media%20Mask-6745df?logo=github&logoColor=white)](https://ontimestack.github.io/media-mask/)
+
 Hide faces in a photo or a short video before sharing a copy. Check detected boxes, click to reveal an allowed face and drag to cover missed details. Download a flattened PNG or a WebM video.
 
 ## Privacy and limits

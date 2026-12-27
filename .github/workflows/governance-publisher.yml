@@ -1,85 +1,126 @@
-name: Media Mask — Report product tests and governance via GitHub App
+name: Media Mask — Verify CI and publish the governance gate
 on:
   workflow_run:
-    workflows: [Media Mask product]
-    types: [completed]
-    branches: [main]
+    workflows: [Media Mask product, OTS SDLC governance]
+    types: [in_progress, completed]
   workflow_dispatch:
+    inputs:
+      pr:
+        description: Open PR number (leave empty to verify main)
+        required: false
+        type: string
 
 permissions: {}
-concurrency:
-  group: media-mask-governance-report
-  cancel-in-progress: false
-
 jobs:
   report:
-    name: Verify main CI and publish an advisory check
+    name: Verify product tests and governance with the private app
     if: >-
       github.repository == 'OnTimeStack/media-mask' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.workflow_id == 470413721 &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.head_sha == github.sha))
+       github.event.workflow_run.event == 'pull_request' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
+    concurrency:
+      group: media-mask-report-${{ github.event.workflow_run.head_sha || inputs.pr || github.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
+      pull-requests: read
       id-token: write
     steps:
-      # Never check out a branch, restore caches or consume artifacts here.
-      - name: Bind the three job results to reviewed workflows and the current commit
+      # This file runs on main. Never execute PR code, caches or artifacts here.
+      - name: Resolve the current head and verify both reviewed workflows
         id: evidence
         env:
           GH_TOKEN: ${{ github.token }}
-          TRIGGER: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        shell: bash
         run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY"
-          verify() {
-            local id=$1 file=$2 digest=$3 names=$4 run rid attempt jobs
-            local path=".github/workflows/$file"
-            local actual
-            actual=$(gh api "$api/contents/$path?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' |
-              sha256sum | cut -d ' ' -f 1)
-            [[ "$actual" == "$digest" ]] || { echo "Review changed $file before publishing"; exit 1; }
-            for i in {1..18}; do
-              run=$(gh api "$api/actions/workflows/$id/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=2" |
-                jq -e 'select(.total_count == 1) | .workflow_runs[0]')
-              jq -e --arg path "$path" --argjson id "$id" '
-                .workflow_id == $id and .path == $path and .head_sha == env.GITHUB_SHA and
-                .head_branch == "main" and .event == "push" and
-                .repository.full_name == env.GITHUB_REPOSITORY and
-                .head_repository.full_name == env.GITHUB_REPOSITORY' <<<"$run"
-              if jq -e '.status == "completed"' <<<"$run" >/dev/null; then break; fi
-              sleep 8
-            done
-            jq -e '.status == "completed"' <<<"$run"
-            rid=$(jq -r .id <<<"$run")
-            attempt=$(jq -r .run_attempt <<<"$run")
-            [[ "$rid" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]]
-            if [[ "$file" == product.yml && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-              [[ "$rid" == "$TRIGGER" && "$attempt" == "$ATTEMPT" ]]
-            fi
-            jobs=$(gh api "$api/actions/runs/$rid/attempts/$attempt/jobs?per_page=100")
-            jq -e --argjson names "$names" '
-              .total_count == ($names | length) and
-              ([.jobs[].name] | sort) == ($names | sort) and
-              all(.jobs[]; .head_sha == env.GITHUB_SHA and .status == "completed")' <<<"$jobs"
-            if ! jq -e '.conclusion == "success"' <<<"$run" ||
-               ! jq -e 'all(.jobs[]; .conclusion == "success")' <<<"$jobs"; then
-              result=failure
-            fi
-            echo "${file%.yml}=https://github.com/$GITHUB_REPOSITORY/actions/runs/$rid/attempts/$attempt" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import base64, hashlib, json, os, re, subprocess
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          trigger = event.get("workflow_run")
+          number = event.get("inputs", {}).get("pr", "")
+          sources = {
+              470413721: ("product.yml", "8e2d9f93460a101ab3639f2a6bb82d1e60ba21be98a1c04ba0a5e3b98ee035d1",
+                          ["Media Mask product tests", "RC13 base comparison"]),
+              468766549: ("ots-governance.yml", "2fb5e482e636a4c127ee2f896c79d30dff0677675222f2d8fa0c704528cc6f2a",
+                          ["OTS SDLC governance"]),
           }
-          result=success
-          verify 470413721 product.yml 8e2d9f93460a101ab3639f2a6bb82d1e60ba21be98a1c04ba0a5e3b98ee035d1 '["Media Mask product tests","RC13 base comparison"]'
-          verify 468766549 ots-governance.yml 2fb5e482e636a4c127ee2f896c79d30dff0677675222f2d8fa0c704528cc6f2a '["OTS SDLC governance"]'
-          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          echo "result=$result" >> "$GITHUB_OUTPUT"
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"]))
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          main = api("git/ref/heads/main")["object"]["sha"]
+          require(main == os.environ["GITHUB_SHA"], "Publisher revision superseded")
+          if trigger:
+              require(trigger["workflow_id"] in sources, "Unexpected workflow")
+              sha = trigger["head_sha"]
+              kind = trigger["event"]
+          elif number:
+              require(re.fullmatch("[1-9][0-9]{0,9}", number), "Invalid PR number")
+              sha = api(f"pulls/{number}")["head"]["sha"]
+              kind = "pull_request"
+          else:
+              sha, kind = main, "push"
+          require(re.fullmatch("[a-f0-9]{40}", sha), "Invalid head")
+
+          if kind == "pull_request":
+              prs = [p for p in api(f"commits/{sha}/pull_requests?per_page=100")
+                     if p["state"] == "open" and p["base"]["ref"] == "main"
+                     and p["base"]["repo"]["full_name"] == repo and p["head"]["sha"] == sha]
+              require(len(prs) == 1, "No unique current pull request to main")
+              pr = prs[0]
+              require(not number or str(pr["number"]) == number, "Wrong pull request")
+              branch, origin = pr["head"]["ref"], pr["head"]["repo"]["id"]
+          else:
+              require(kind == "push" and sha == main, "Stale main run")
+              branch, origin = "main", event["repository"]["id"]
+
+          def verify(wid, file, digest, names):
+              path = f".github/workflows/{file}"
+              source = api(f"contents/{path}?ref={sha}")
+              if hashlib.sha256(base64.b64decode(source["content"])).hexdigest() != digest:
+                  print(f"Review changes to {file} and the trusted digest")
+                  return "failure"
+              page = api(f"actions/workflows/{wid}/runs?event={kind}&head_sha={sha}&per_page=100")
+              require(page["total_count"] <= 100, "Ambiguous history")
+              runs = [r for r in page["workflow_runs"] if r["workflow_id"] == wid
+                      and r["path"] == path and r["event"] == kind and r["head_sha"] == sha
+                      and r["head_branch"] == branch and r["repository"]["full_name"] == repo
+                      and (r["head_repository"] or {}).get("id") == origin]
+              if not runs:
+                  return "pending"
+              run = max(runs, key=lambda item: item["run_number"])
+              rid, attempt = run["id"], run["run_attempt"]
+              print(f"{file} run {rid}, attempt {attempt}")
+              if kind == "pull_request" and run["pull_requests"]:
+                  if not any(p["number"] == pr["number"] and p["head"]["sha"] == sha
+                             and p["base"]["ref"] == "main" and p["base"]["sha"] == main
+                             for p in run["pull_requests"]):
+                      return "failure"
+              if run["status"] != "completed":
+                  return "pending"
+              jobs = api(f"actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")
+              passed = (run["conclusion"] == "success" and jobs["total_count"] == len(names)
+                        and sorted(j["name"] for j in jobs["jobs"]) == sorted(names)
+                        and all(j["head_sha"] == sha and j["run_id"] == rid and j["run_attempt"] == attempt
+                                and j["status"] == "completed" and j["conclusion"] == "success"
+                                for j in jobs["jobs"]))
+              return "success" if passed else "failure"
+
+          results = [verify(wid, *source) for wid, source in sources.items()]
+          result = "failure" if "failure" in results else "pending" if "pending" in results else "success"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"target={sha}\nresult={result}", file=out)
+          PY
 
       - name: Request a repository-scoped installation token via OIDC
         id: app
@@ -88,32 +129,34 @@ jobs:
           client-id: ${{ vars.OTS_GOVERNANCE_CLIENT_ID }}
           permission-checks: write
 
-      - name: Publish only the advisory result for this commit
+      - name: Publish the result on the tested commit
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           INSTALLATION: ${{ steps.app.outputs.installation-id }}
-          PRODUCT: ${{ steps.evidence.outputs.product }}
-          POLICY: ${{ steps.evidence.outputs.ots-governance }}
+          TARGET: ${{ steps.evidence.outputs.target }}
           RESULT: ${{ steps.evidence.outputs.result }}
         run: |
           set -euo pipefail
-          [[ "$INSTALLATION" == 198163526 && "$RESULT" =~ ^(success|failure)$ ]]
+          [[ "$INSTALLATION" == 198163526 && "$RESULT" =~ ^(success|failure|pending)$ && "$TARGET" =~ ^[a-f0-9]{40}$ ]]
           api="repos/$GITHUB_REPOSITORY"
-          name="Media Mask — Product and governance summary (advisory)"
-          key="media-mask-ci-$GITHUB_SHA"
-          existing=$(gh api "$api/commits/$GITHUB_SHA/check-runs?app_id=6419698&filter=all&per_page=100" |
+          name="Media Mask — Product tests and governance"
+          key="media-mask-gate-$TARGET"
+          existing=$(gh api "$api/commits/$TARGET/check-runs?app_id=6419698&filter=all&per_page=100" |
             jq -er --arg key "$key" --arg name "$name" '
               select(.total_count <= 100) | [.check_runs[] | select(.app.id == 6419698 and
-                .name == $name and .external_id == $key and .head_sha == env.GITHUB_SHA)] |
+                .name == $name and .external_id == $key and .head_sha == env.TARGET)] |
               if length == 0 then "new" elif length == 1 then .[0].id else error("Duplicate result") end')
-          request=(-X POST "$api/check-runs" -f head_sha="$GITHUB_SHA")
+          request=(-X POST "$api/check-runs" -f head_sha="$TARGET")
           if [[ "$existing" != new ]]; then
             [[ "$existing" =~ ^[1-9][0-9]*$ ]]
             request=(-X PATCH "$api/check-runs/$existing")
           fi
-          gh api "${request[@]}" -f name="$name" -f external_id="$key" -f status=completed -f conclusion="$RESULT" \
+          status=(-f status=completed -f conclusion="$RESULT")
+          if [[ "$RESULT" == pending ]]; then status=(-f status=in_progress); fi
+          gh api "${request[@]}" "${status[@]}" -f name="$name" -f external_id="$key" \
             -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            -f "output[title]=Main CI summary — $RESULT" \
-            -f "output[summary]=[Product tests and RC13 comparison]($PRODUCT) · [Required governance]($POLICY). Advisory only." |
-            jq -e '.app.id == 6419698 and .head_sha == env.GITHUB_SHA and .conclusion == env.RESULT'
+            -f "output[title]=Product tests and governance — $RESULT" \
+            -f "output[summary]=Checks the product tests, RC13 comparison and required governance on this commit. See Details for the source runs." |
+            jq -e '.app.id == 6419698 and .head_sha == env.TARGET and
+              (if env.RESULT == "pending" then .status == "in_progress" else .conclusion == env.RESULT end)'

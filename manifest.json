@@ -1,12 +1,18 @@
 {
-  "task": "MASK-06A",
+  "task": "MASK-07",
   "scope": [
-    ".github/workflows/product.yml",
-    ".github/transition/",
+    "public/tracking.js",
+    "public/video.js",
+    "public/view.js",
+    "public/index.html",
+    "tests/browser.cjs",
+    "tests/core.test.cjs",
+    "video-test.cjs",
+    "docs/architecture.md",
     "README.md",
     "PLAN.md",
     "manifest.json"
   ],
   "architecture": "functional-core",
-  "verification": "Run the original protected check, RC13 predecessor comparison and product suite independently. Retain the separate migration candidate until independent evidence is available."
+  "verification": "Check frame coverage, interrupted reveals, output pixels and resource boundaries. Require the protected PR checks, main CI and exact Pages tree."
 }

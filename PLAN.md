@@ -3,6 +3,14 @@
 ## MASK-02 implementation plan
 Keep the static site and existing codecs. Extract pure mask geometry, immutable tracking and export policy. Move shared rendering below the photo and video controllers to break the cycle. Isolate detector adapters. Update documentation and record the owner decision. Compare the module graph and documentation with RC10, then run browser regressions before delivery.
 
+## MASK-07 frame privacy and delivery
+
+Keep processing local. Bind exports to the scanned timeline and restrict ambiguous reveals. Compare synthetic moving and single-frame inputs, verify the exported pixels and preserve the protected gates. Restore a prior reviewed tree through a PR if a regression occurs.
+
+- Given a one-frame appearance, when exporting, then the target stays masked even between former sampling times.
+- Given a crossing, cut or interrupted track, when two boxes could match, then no reveal transfers to another subject.
+- Given an excessive workload, when the editor rejects the clip, then the next valid file opens normally.
+
 ## Automated tests
 - Given frozen track history, when adding a detection, then previous keys remain unchanged.
 - Given an unreviewed clip, when requesting export, then no conversion starts.
@@ -31,7 +39,7 @@ Test whether browser-only masking supports a staff review of one photo. Use stat
 Given the generated classroom scene, when detecting, then cover each of 19 faces once, including the partially hidden face, and leave raised hands clear. Compare the original 22 boxes to local crop verification and deduplicate before padding. Keep manual edits outside detection. Retest export and failure handling.
 
 ## Video MVP
-Extend the static editor with a browser-only video controller and a pure geometry tracker. Share pixel rendering and use a separate video detector. Sample at 6 Hz, match nearby boxes one-to-one and interpolate short gaps. Avoid biometric identity matching. Use a local WebCodecs conversion to process every exported frame independently of preview speed. Discard audio by default and omit source tags.
+Extend the static editor with a browser-only video controller and a pure geometry tracker. Share pixel rendering and use a separate video detector. Scan every frame, match nearby boxes one-to-one and interpolate short gaps without transferring visibility. Avoid biometric identity matching. Use a local WebCodecs conversion to process every exported frame independently of preview speed. Discard audio by default and omit source tags.
 - Given a moving face, when reviewing, then the mask follows movement and starts hidden.
 - Given a missed face, when drawing and updating a mask, then it moves between corrections and stops at the chosen end.
 - Given a tracked face, when toggling it, then the change applies to its track and can be undone.

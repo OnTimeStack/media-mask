@@ -156,3 +156,63 @@ describe('Functional core', () => {
     assert.equal(confirmed, false);
   });
 });
+
+describe('Video privacy regressions', () => {
+  const face = (x, frame, tone = 100) => ({x, y:40, w:50, h:60, score:.95, frame, tone});
+  it('Given two crossing faces, when association becomes ambiguous, then no reveal transfers', () => {
+    // Given
+    let tracks = core.trackFrame([], [face(0,0),face(100,0)], 0);
+    tracks[0].visible = true;
+    // When
+    const exposed = [[35,65],[65,35],[100,0]].map(([a,b],i) => {
+      tracks = core.trackFrame(tracks,[face(a,i+1),face(b,i+1)],(i+1)/6);
+      return core.boxesAt(tracks,(i+1)/6).some(box => box.visible && box.x === b);
+    });
+    // Then
+    assert.deepEqual(exposed,[false,false,false]);
+  });
+  it('Given one missing frame, when a face returns at the same position, then mask it again', () => {
+    // Given
+    const tracks = core.trackFrame([], [face(20,0)], 0);
+    tracks[0].visible = true;
+    // When
+    const result = core.trackFrame(tracks,[face(20,2)],2/30);
+    // Then
+    assert.equal(core.boxesAt(result,2/30).some(box => box.visible),false);
+  });
+  it('Given a scene cut, when appearance changes at the same position, then stop a previous reveal', () => {
+    // Given
+    const tracks = core.trackFrame([], [face(20,0)], 0);
+    tracks[0].visible = true;
+    // When
+    const result = core.trackFrame(tracks,[face(20,1,210)],1/30);
+    // Then
+    assert.equal(core.boxesAt(result,1/30).some(box => box.visible),false);
+  });
+  it('Given an uncertain track, when the user reveals one frame, then its neighbors remain hidden', () => {
+    // Given
+    const tracks = [{begin:0,end:1,restricted:true,visible:true,revealedAt:1/30,
+      keys:[0,1,2].map(i=>({...face(i,i),t:i/30}))}];
+    // When
+    const visible = [0,1,2].map(i=>Boolean(core.boxesAt(tracks,i/30)[0].visible));
+    // Then
+    assert.deepEqual(visible,[false,true,false]);
+  });
+  it('Given only one uncertain detection, when it is revealed, then padding does not count as protection', () => {
+    // Given
+    const track = {begin:-1/6, end:.3, restricted:true, revealedAt:0, keys:[{t:0}]};
+    // When
+    const protectedTarget = core.hasHiddenTarget(track);
+    // Then
+    assert.equal(protectedTarget,false);
+  });
+  it('Given a clip at the resource ceiling, when any limit is exceeded, then reject the clip', () => {
+    // Given
+    const limits = {bytes:100*1024*1024,duration:60,width:1920,height:1080,frames:1800};
+    // When
+    const allowed = [limits,...Object.keys(limits).map(k=>({...limits,[k]:limits[k]+1}))]
+      .map(input=>core.videoWithinBudget(input));
+    // Then
+    assert.deepEqual(allowed,[true,false,false,false,false,false]);
+  });
+});

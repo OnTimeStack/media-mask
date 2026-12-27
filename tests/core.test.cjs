@@ -178,6 +178,8 @@ describe('Video privacy regressions', () => {
     // When
     const result = core.trackFrame(tracks,[face(20,2)],2/30);
     // Then
+    assert.equal(result[0].restricted,true);
+    assert.equal(result[0].visible,false);
     assert.equal(core.boxesAt(result,2/30).some(box => box.visible),false);
   });
   it('Given a scene cut, when appearance changes at the same position, then stop a previous reveal', () => {
@@ -187,6 +189,8 @@ describe('Video privacy regressions', () => {
     // When
     const result = core.trackFrame(tracks,[face(20,1,210)],1/30);
     // Then
+    assert.equal(result[0].restricted,true);
+    assert.equal(result[0].visible,false);
     assert.equal(core.boxesAt(result,1/30).some(box => box.visible),false);
   });
   it('Given an uncertain track, when the user reveals one frame, then its neighbors remain hidden', () => {

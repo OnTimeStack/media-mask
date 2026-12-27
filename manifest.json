@@ -1,29 +1,12 @@
 {
-  "task": "MASK-05",
+  "task": "MASK-06A",
   "scope": [
-    ".github/workflows/ots-governance.yml",
-    ".github/ots-sdlc/",
+    ".github/workflows/product.yml",
+    ".github/transition/",
     "README.md",
     "PLAN.md",
-    "manifest.json",
-    ".devcontainer.json",
-    ".devcontainer-lock.json",
-    "public/",
-    "docs/",
-    "tests/",
-    "test.cjs",
-    "video-test.cjs",
-    "package.json",
-    "package-lock.json",
-    ".github/workflows/product.yml",
-    ".gitignore",
-    "AGENTS.md",
-    "RULES.md",
-    "CLAUDE.md",
-    "GEMINI.md",
-    ".python-version",
-    ".nvmrc"
+    "manifest.json"
   ],
   "architecture": "functional-core",
-  "verification": "Run RC13 checks, synthetic browser regressions, negative controls and site inventory checks without approving deployment."
+  "verification": "Run the original protected check, RC13 predecessor comparison and product suite independently. Retain the separate migration candidate until independent evidence is available."
 }

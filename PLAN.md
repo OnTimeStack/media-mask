@@ -80,3 +80,12 @@ Keep Functional Core, Imperative Shell. Share a pure export decision between bot
 - Given a short occlusion, when a face reappears within the tracking window, then interpolate the missing sample. A longer gap must not join separate tracks.
 - Given a blank pattern, when running the photo detector, then expect zero regions. For two injected proposals require exactly one mask per target. For video require one automatic mask covering the known target in all 30 decoded frames, including the last.
 - Given the first synthetic video frame as a photo, when the separate photo detector runs, then cover the same central target exactly once and clear the video confirmation.
+
+## MASK-06A protected RC13 comparison
+
+Preserve the protected verifier, application, original tests and hosting. Run an additional read-only comparison against the real predecessor using the pinned RC13 build, then run product tests on a separate runner. Validate commit subjects and PR titles, reject coauthor trailers and generate the change summary. Do not provision external services.
+
+- Given a removed scenario or reduced assertion count, when comparing with the trusted base, then reject the regression.
+- Given altered project guidance, engineering obligations, architecture or environment, when evaluating RC13 controls, then reject drift.
+- Given a clean comparison, when reporting the result, then distinguish the static and product checks from independent publisher evidence.
+- Given a failed transition, when retaining the prior policy and Pages branch, then keep both unchanged without skipping the required GitHub check.

@@ -1,6 +1,7 @@
 name: Media Mask product
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -13,19 +14,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           path: site
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: OnTimeStack/ots-sdlc
           ref: 33d9628c4a7a52cb12ea88ceddcc974823a31002
           path: engine
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.21.0'
+          package-manager-cache: false
       - name: Prepare Chrome and FFmpeg
         run: |
           google-chrome --version
@@ -45,3 +47,56 @@ jobs:
           npm run verify
           test -z "$(git status --porcelain --untracked-files=all --ignored -- public)"
           echo "Tested static tree $(git rev-parse HEAD:public) at $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+  comparison:
+    name: RC13 base comparison
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: site
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: OnTimeStack/ots-sdlc
+          ref: 33d9628c4a7a52cb12ea88ceddcc974823a31002
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Build pinned verifier outside the project
+        working-directory: engine
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Compare the candidate with the event base
+        working-directory: site
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          OTS_PR_TITLE: ${{ github.event.pull_request.title }}
+          OTS_AUTHOR_IDS: ${{ vars.OTS_AUTHOR_IDS }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            BASE="$(git rev-parse HEAD^)"
+          fi
+          [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$HEAD_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$BASE" HEAD
+          git worktree add --detach ../base "$BASE"
+          adapter=.github/transition/compare.mjs
+          if [[ "$BASE" == f5808235dde9b23a1b41a73adadc6d8e7e6ee836 ]]; then
+            echo "07ad2aebeaff155516ea38691b1cfa81fa85502497c581de2d24749c8c190715  $adapter" | sha256sum --check
+            cp "$adapter" ../compare.mjs
+          else
+            git diff --exit-code "$BASE" HEAD -- "$adapter"
+            cp "../base/$adapter" ../compare.mjs
+          fi
+          node ../compare.mjs ../engine ../base .
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) node ../engine/scripts/delivery.mjs "$BASE" "$HEAD_COMMIT" --summary ;;
+            push) node ../engine/scripts/delivery.mjs "$BASE" "$HEAD_COMMIT" --after-merge ;;
+          esac

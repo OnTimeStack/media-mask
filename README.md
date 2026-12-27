@@ -74,19 +74,22 @@ Main requires a pull request and six [merge checks](https://github.com/OnTimeSta
 
 ### Standard checks and private publisher
 
-**Standard** uses GitHub Actions with read-only jobs. Keep the existing **OTS SDLC governance** check. The separate **Media Mask — All product and Standard checks** job requires three successful results for the candidate.
+**Standard** uses GitHub Actions with read-only jobs. Keep the existing **OTS SDLC governance** check. The separate **Product checks** job requires three successful results for the candidate.
 
 - **Media Mask product tests** runs the Node and Chrome suites, checks the exported files and records the tested site tree.
 - **RC13 base comparison** checks the previous revision with a pinned engine. It protects engineering records, architecture, documentation, instructions, Dev Container, assets, scenarios and assertions. PRs also require conventional titles and commit subjects without coauthor trailers.
-- **Standard — Export quality, privacy and dependency integrity** uses the reviewed base adapter on a separate worker. It tests all 32 export states, five mutations, restoration and the timing of 30 batches of 320 decisions. Coverage applies only to the single return statement of the reviewed export rule. The job checks common credential patterns, dependency pins, first-party scripts and local asset loading. These checks do not establish detector accuracy or replace a security audit.
+- **Export safeguards** uses the reviewed base adapter on a separate worker. It tests all 32 export states, five mutations, restoration and the timing of 30 batches of 320 decisions. Coverage applies only to the single return statement of the reviewed export rule. The job checks common credential patterns, dependency pins, first-party scripts and local asset loading. These checks do not establish detector accuracy or replace a security audit.
 
 **Activation** requires a separately reviewed baseline. See the migration sequence in .github/GOVERNANCE.md. The private App remains an additional required gate for this project. Standard itself requires no private publisher. Local results do not prove remote activation.
 
-GitHub Pages serves the root of gh-pages independently of main. Only publish the tested public tree from an approved commit. With current remote references, confirm the deployed tree and compare the served files before replaying the tests locally.
+### Website deployment
+
+[Deploy website](https://github.com/OnTimeStack/media-mask/actions/workflows/deploy-website.yml) runs after each push to main when OTS_PAGES_ENABLED is true. It waits for all six checks on the merged commit, packages only public/ and checks the current revision and publishers again before publishing. GitHub Pages uses the GitHub Actions source. The github-pages environment accepts only main.
+
+The workflow compares the served files with the approved commit. To independently verify the site and replay the browser tests with synthetic media, start from the current main and run the following command.
 
 ```sh
-git diff --exit-code HEAD:public origin/gh-pages
 npm run verify:pages
 ```
 
-The second command contacts the public site explicitly. It checks the root page and every runtime asset against local hashes. It never sends media or executes downloaded code. A mismatch blocks verification. Smoke-test the live editor separately with synthetic inputs before sharing the link. On failure, suspend use and restore the last independently verified safe tree with release approval.
+The command checks public files against local hashes. It never sends media or runs downloaded code. A failed post-deploy check means the site needs investigation. See the [deployment procedure](https://github.com/OnTimeStack/media-mask/blob/main/.github/GOVERNANCE.md#website-deployment) for recovery.
